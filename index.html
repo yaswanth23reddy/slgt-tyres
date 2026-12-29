@@ -124,6 +124,11 @@
       background: #eef3fa; border: 1px solid #c7d6ea; color: var(--navy);
       font-size: 12.5px; font-weight: 700;
     }
+    .total-banner {
+      margin-top: 12px; padding: 11px 13px; border-radius: 11px;
+      background: #fbf3df; border: 1px solid #e5c67a; color: #6e4b0e;
+      font-size: 14px; font-weight: 800;
+    }
 
     .cart-box {
       margin-top: 12px; border: 1.5px solid var(--border); border-radius: 12px;
@@ -219,7 +224,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6.7 • WA MANDATORY</span>
+      <span class="ver-pill">v6.8 • WA MANDATORY</span>
     </div>
   </div>
 
@@ -298,7 +303,7 @@
       </label>
 
       <div id="gstSection" style="display:none; margin-top:10px;">
-        <label style="margin-top:0;">GST Slab (Price Entered Includes GST)</label>
+        <label style="margin-top:0;">GST Slab (Prices Entered Includes GST)</label>
         <select id="gstRate" onchange="syncGstSplit()">
           <option value="18">18% (CGST 9% + SGST 9%)</option>
           <option value="5">5% (CGST 2.5% + SGST 2.5%)</option>
@@ -321,6 +326,8 @@
         <div id="gstPreview" class="gst-preview"></div>
       </div>
     </div>
+
+    <div id="billSummary" class="total-banner">Total to Bill: ₹0.00 (0 items)</div>
 
     <button type="button" class="btn" onclick="saveAndPrint()">Save, Send WA & Print Invoice</button>
     <div id="billStatus" class="status"></div>
@@ -538,7 +545,9 @@
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Number(document.getElementById('qty').value) || 1;
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
-    if (!sku || salePrice <= 0) return setStatus('billStatus', 'Enter valid SKU and Sale Price before adding.', true);
+    if (!sku || salePrice <= 0) {
+      return setStatus('billStatus', 'Enter valid SKU and Sale Price before adding.', true);
+    }
 
     const label = lastSkuInfo && lastSkuInfo.sku === sku ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku;
     billItems.push({ sku, qty, salePrice, label });
@@ -548,19 +557,16 @@
     lastSkuInfo = null;
     document.getElementById('billTitle').textContent = 'Added to invoice — scan/enter next tyre category or save';
     renderCart();
-    updateGstPreview();
   }
 
   function removeCartItem(i) {
     billItems.splice(i, 1);
     renderCart();
-    updateGstPreview();
   }
 
   function clearCart() {
     billItems = [];
     renderCart();
-    updateGstPreview();
   }
 
   function renderCart() {
@@ -568,14 +574,15 @@
     const el = document.getElementById('cartList');
     if (!billItems.length) {
       el.innerHTML = '<span style="color:var(--muted);font-size:12.5px;">No multi-item rows yet — save directly or click + Add Tyre Type to Invoice.</span>';
-      return;
+    } else {
+      el.innerHTML = billItems.map((it, i) => `
+        <div class="cart-row">
+          <div><b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span></div>
+          <div><b>₹${(it.qty * it.salePrice).toFixed(2)}</b> <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button></div>
+        </div>
+      `).join('');
     }
-    el.innerHTML = billItems.map((it, i) => `
-      <div class="cart-row">
-        <div><b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span></div>
-        <div><b>₹${(it.qty * it.salePrice).toFixed(2)}</b> <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button></div>
-      </div>
-    `).join('');
+    updateGstPreview();
   }
 
   function toggleGstFields() {
@@ -613,9 +620,22 @@
   function updateGstPreview() {
     const items = getEffectiveItems();
     const t = calcMultiTotals(items);
+    const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 1), 0);
+    const summaryEl = document.getElementById('billSummary');
+    if (summaryEl) {
+      const modeLabel = billItems.length
+        ? `${billItems.length} cart row(s), ${totalQty} tyre(s)`
+        : `${totalQty} tyre(s)`;
+      summaryEl.textContent = `Total to Bill: ₹${t.grandTotal.toFixed(2)} (${modeLabel})`;
+    }
+
     const el = document.getElementById('gstPreview');
-    if (!t.gstOn || t.grandTotal <= 0) { el.textContent = ''; el.classList.remove('show'); return; }
-    el.textContent = `CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Total: ₹${t.grandTotal.toFixed(2)}`;
+    if (!t.gstOn || t.grandTotal <= 0) {
+      el.textContent = '';
+      el.classList.remove('show');
+      return;
+    }
+    el.textContent = `Taxable: ₹${t.taxable.toFixed(2)} | CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Total: ₹${t.grandTotal.toFixed(2)}`;
     el.classList.add('show');
   }
 
@@ -730,22 +750,37 @@
     }
   }
 
+  async function parseJsonSafe(res) {
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch (_) {
+      throw new Error(text.slice(0, 180) || 'Invalid response from server');
+    }
+  }
+
   async function loadSku() {
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     if (!sku) return;
-    const res = await fetch(`${API_URL}?mode=sku&code=${encodeURIComponent(sku)}`);
-    const data = await res.json();
-    if (!data.ok) return setStatus('billStatus', data.error, true);
-    lastSkuInfo = { ...data.item, sku };
-    document.getElementById('billTitle').textContent = `${data.item.brand} — ${data.item.size} (${data.item.stockStatus})`;
-    document.getElementById('salePrice').value = data.item.defaultPrice || '';
-    updateGstPreview();
+    try {
+      const res = await fetch(`${API_URL}?mode=sku&code=${encodeURIComponent(sku)}`);
+      const data = await parseJsonSafe(res);
+      if (!data.ok) return setStatus('billStatus', data.error, true);
+      lastSkuInfo = { ...data.item, sku };
+      document.getElementById('billTitle').textContent = `${data.item.brand} — ${data.item.size} (${data.item.stockStatus})`;
+      document.getElementById('salePrice').value = data.item.defaultPrice || '';
+      updateGstPreview();
+    } catch (err) {
+      setStatus('billStatus', err.message, true);
+    }
   }
 
   async function saveAndPrint() {
     stopActiveMic();
     const items = getEffectiveItems();
-    if (!items.length) return setStatus('billStatus', 'Add at least one tyre SKU and price.', true);
+    if (!items.length) {
+      return setStatus('billStatus', 'SKU and Sale Price are required — enter them above or click + Add Tyre Type to Invoice.', true);
+    }
 
     const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
     if (cleanPhone.length < 10) {
@@ -793,45 +828,49 @@
       billFilename
     };
 
-    const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (!data.ok) return setStatus('billStatus', data.error, true);
-
-    const billMeta = {
-      billId: data.billId,
-      date: new Date().toLocaleString('en-IN'),
-      paymentMode, customerName, village, phone: cleanPhone
-    };
-
-    const receiptHtml = buildReceiptHtml(billMeta, items);
-    document.getElementById('receipt').innerHTML = receiptHtml;
-    lastShareText = buildReceiptCaption(billMeta, items, totals);
-
     try {
-      lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
-    } catch (_) {
-      lastPngFile = null;
+      const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+      const data = await parseJsonSafe(res);
+      if (!data.ok) return setStatus('billStatus', data.error, true);
+
+      const billMeta = {
+        billId: data.billId,
+        date: new Date().toLocaleString('en-IN'),
+        paymentMode, customerName, village, phone: cleanPhone
+      };
+
+      const receiptHtml = buildReceiptHtml(billMeta, items);
+      document.getElementById('receipt').innerHTML = receiptHtml;
+      lastShareText = buildReceiptCaption(billMeta, items, totals);
+
+      try {
+        lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
+      } catch (_) {
+        lastPngFile = null;
+      }
+
+      const canSharePng = Boolean(lastPngFile && navigator.canShare && navigator.canShare({ files: [lastPngFile] }));
+      const actionsHtml = [
+        lastPngFile ? '<button type="button" class="mini-link" onclick="downloadLastPng()">Download PNG</button>' : '',
+        canSharePng ? '<button type="button" class="mini-link" onclick="shareLastPng()">Share PNG</button>' : ''
+      ].filter(Boolean).join('');
+
+      const waMsg = data.whatsappSent
+        ? ' • Sent on WhatsApp'
+        : ` • WA failed (${data.waDebug || 'check template/payment'})`;
+
+      setStatus(
+        'billStatus',
+        `Saved ${data.billId} (${items.length} row(s)) • Total ₹${totals.grandTotal.toFixed(2)}${waMsg}`,
+        false,
+        actionsHtml
+      );
+
+      clearCart();
+      window.print();
+    } catch (err) {
+      setStatus('billStatus', err.message, true);
     }
-
-    const canSharePng = Boolean(lastPngFile && navigator.canShare && navigator.canShare({ files: [lastPngFile] }));
-    const actionsHtml = [
-      lastPngFile ? '<button type="button" class="mini-link" onclick="downloadLastPng()">Download PNG</button>' : '',
-      canSharePng ? '<button type="button" class="mini-link" onclick="shareLastPng()">Share PNG</button>' : ''
-    ].filter(Boolean).join('');
-
-    const waMsg = data.whatsappSent
-      ? ' • Sent on WhatsApp'
-      : ` • WA failed (${data.waDebug || 'check Meta template/payment'})`;
-
-    setStatus(
-      'billStatus',
-      `Saved ${data.billId} (${items.length} row(s)) • Total ₹${totals.grandTotal.toFixed(2)}${waMsg}`,
-      false,
-      actionsHtml
-    );
-
-    clearCart();
-    window.print();
   }
 
   function setRateCat(cat, el) {
@@ -849,27 +888,30 @@
   }
 
   async function loadRates() {
-    const res = await fetch(`${API_URL}?mode=rate&category=${encodeURIComponent(currentCat)}`);
-    const data = await res.json();
-    const body = document.getElementById('rateBody');
-    if (!data.ok || !data.items.length) {
-      body.innerHTML = '<tr><td colspan="4">No items in this category.</td></tr>';
-      return;
+    try {
+      const res = await fetch(`${API_URL}?mode=rate&category=${encodeURIComponent(currentCat)}`);
+      const data = await parseJsonSafe(res);
+      const body = document.getElementById('rateBody');
+      if (!data.ok || !data.items.length) {
+        body.innerHTML = '<tr><td colspan="4">No items in this category.</td></tr>';
+        return;
+      }
+      body.innerHTML = data.items.map(it => `
+        <tr>
+          <td><b>${it.sku}</b><br/><span style="color:#52637a">${it.size} • ${it.stockStatus}</span></td>
+          <td>₹${it.price.toLocaleString('en-IN')}</td>
+          <td><b>₹${(it.price * mult).toLocaleString('en-IN')}</b></td>
+          <td><button class="chip" onclick="addFromRate('${it.sku}', '${it.brand} ${it.size}', ${mult}, ${it.price})">+ Bill</button></td>
+        </tr>
+      `).join('');
+    } catch (err) {
+      document.getElementById('rateBody').innerHTML = `<tr><td colspan="4">${err.message}</td></tr>`;
     }
-    body.innerHTML = data.items.map(it => `
-      <tr>
-        <td><b>${it.sku}</b><br/><span style="color:#52637a">${it.size} • ${it.stockStatus}</span></td>
-        <td>₹${it.price.toLocaleString('en-IN')}</td>
-        <td><b>₹${(it.price * mult).toLocaleString('en-IN')}</b></td>
-        <td><button class="chip" onclick="addFromRate('${it.sku}', '${it.brand} ${it.size}', ${mult}, ${it.price})">+ Bill</button></td>
-      </tr>
-    `).join('');
   }
 
   function addFromRate(sku, label, qty, salePrice) {
     billItems.push({ sku, qty, salePrice, label });
     renderCart();
-    updateGstPreview();
     showTab('bill', document.querySelector('.tabs .tab'));
   }
 
@@ -882,10 +924,14 @@
       challanNo: document.getElementById('purChallan').value.trim(),
       supplier: document.getElementById('purSupplier').value.trim()
     };
-    const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (!data.ok) return setStatus('stockStatus', data.error, true);
-    setStatus('stockStatus', `Added ${data.purchaseId} (${data.sku} +${data.qtyAdded})`);
+    try {
+      const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+      const data = await parseJsonSafe(res);
+      if (!data.ok) return setStatus('stockStatus', data.error, true);
+      setStatus('stockStatus', `Added ${data.purchaseId} (${data.sku} +${data.qtyAdded})`);
+    } catch (err) {
+      setStatus('stockStatus', err.message, true);
+    }
   }
 
   async function runRevision(dryRun) {
@@ -897,22 +943,28 @@
       revisionId: document.getElementById('revId').value.trim().toUpperCase(),
       dryRun
     };
-    const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
-    const data = await res.json();
-    if (!data.ok) return setStatus('priceStatus', data.error, true);
+    try {
+      const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
+      const data = await parseJsonSafe(res);
+      if (!data.ok) return setStatus('priceStatus', data.error, true);
 
-    const body = document.getElementById('revBody');
-    body.innerHTML = (data.preview || []).map(row => `
-      <tr><td>${row.sku}</td><td>₹${row.oldPrice}</td><td><b>₹${row.newPrice}</b></td></tr>
-    `).join('');
+      const body = document.getElementById('revBody');
+      body.innerHTML = (data.preview || []).map(row => `
+        <tr><td>${row.sku}</td><td>₹${row.oldPrice}</td><td><b>₹${row.newPrice}</b></td></tr>
+      `).join('');
 
-    setStatus(
-      'priceStatus',
-      dryRun
-        ? `Preview ready for ${data.count} items in ${data.category}.`
-        : `Committed ${data.count} updated prices in ${data.category}.`
-    );
+      setStatus(
+        'priceStatus',
+        dryRun
+          ? `Preview ready for ${data.count} items in ${data.category}.`
+          : `Committed ${data.count} updated prices in ${data.category}.`
+      );
+    } catch (err) {
+      setStatus('priceStatus', err.message, true);
+    }
   }
+
+  updateGstPreview();
 </script>
 </body>
 </html>
