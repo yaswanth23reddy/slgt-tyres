@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SRI LAKSHMI GANAPATHI TYRES — Billing & Rates</title>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
   <style>
     :root {
       --bg: #e9eef4;
@@ -84,12 +85,15 @@
     }
     .action-btn.scan { background: #2c5282; }
 
+    /* One-Click Mic Symbol Buttons */
     .mic-btn {
-      min-width: 98px; height: 48px; padding: 0 12px; border-radius: 12px;
-      font-size: 13.5px; font-weight: 800; cursor: pointer; flex-shrink: 0;
+      width: 54px; height: 48px; border-radius: 12px;
+      font-size: 21px; cursor: pointer; flex-shrink: 0;
       display: inline-flex; align-items: center; justify-content: center;
       border: 1.5px solid transparent;
+      transition: transform 0.12s ease, box-shadow 0.16s ease, opacity 0.16s ease;
     }
+    .mic-btn:active:not(:disabled) { transform: scale(0.95); }
     .mic-name { background: #eef3fa; color: var(--navy); border-color: #b7c9e2; }
     .mic-village { background: #e9f5ef; color: #164e38; border-color: #a9d5c0; }
     .mic-phone { background: #f5effb; color: #47256b; border-color: #d2bce9; }
@@ -137,12 +141,8 @@
     .status.show { display: block; }
     .status.ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid #9bd8b3; }
     .status.err { background: var(--err-bg); color: var(--err-text); border: 1px solid #f5b5b5; }
-    .wa-link {
-      display: inline-block; margin-top: 8px; padding: 8px 12px; border-radius: 9px;
-      background: #15803d; color: #ffffff; text-decoration: none; font-size: 12.5px; font-weight: 800;
-    }
 
-    .gst-box, .wa-box {
+    .gst-box {
       margin-top: 14px; padding: 12px 13px; border: 1.5px solid var(--border);
       border-radius: 12px; background: var(--surface-alt);
     }
@@ -159,6 +159,13 @@
     .gst-preview.show { display: block; }
 
     #reader { width: 100%; border-radius: 12px; overflow: hidden; margin-top: 10px; }
+
+    /* Offscreen snapshot card for PNG bill generation */
+    #snapshot-wrap {
+      position: fixed; left: -9999px; top: 0; width: 320px;
+      background: #ffffff; color: #000000; padding: 14px;
+      font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.38;
+    }
 
     #receipt { display: none; }
     @media print {
@@ -189,7 +196,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v5 • GST-IN</span>
+      <span class="ver-pill">v6 • GST-IN</span>
     </div>
   </div>
 
@@ -217,22 +224,22 @@
 
     <label>Customer Name</label>
     <div class="row">
-      <input id="custName" placeholder="Tap Speak to record name" />
-      <button id="mic-custName" type="button" class="mic-btn mic-name" onclick="speakInto('custName', false, 1600)">Speak</button>
+      <input id="custName" placeholder="Tap mic to record name" />
+      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="speakInto('custName', false, 1600)">🎤</button>
     </div>
     <div id="hint-custName" class="mic-hint"></div>
 
     <label>Village Name</label>
     <div class="row">
-      <input id="village" placeholder="Tap Speak to record village" />
-      <button id="mic-village" type="button" class="mic-btn mic-village" onclick="speakInto('village', false, 2500)">Speak</button>
+      <input id="village" placeholder="Tap mic to record village" />
+      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="speakInto('village', false, 2500)">🎤</button>
     </div>
     <div id="hint-village" class="mic-hint"></div>
 
     <label>Phone Number</label>
     <div class="row">
-      <input id="phone" inputmode="numeric" placeholder="Tap Speak & say digits slowly" />
-      <button id="mic-phone" type="button" class="mic-btn mic-phone" onclick="speakInto('phone', true, 2800)">Speak</button>
+      <input id="phone" inputmode="numeric" placeholder="Tap mic & say digits slowly" />
+      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="speakInto('phone', true, 2800)">🎤</button>
     </div>
     <div id="hint-phone" class="mic-hint"></div>
 
@@ -282,13 +289,6 @@
 
         <div id="gstPreview" class="gst-preview"></div>
       </div>
-    </div>
-
-    <div class="wa-box">
-      <label class="gst-toggle">
-        <input type="checkbox" id="waEnabled" checked />
-        Prepare WhatsApp bill for customer phone
-      </label>
     </div>
 
     <button type="button" class="btn" onclick="saveAndPrint()">Save and Print bill</button>
@@ -367,6 +367,7 @@
   <div id="reader"></div>
 </div>
 
+<div id="snapshot-wrap"></div>
 <div id="receipt"></div>
 
 <script>
@@ -385,10 +386,10 @@
     if (id === 'rate') loadRates();
   }
 
-  function setStatus(id, msg, isErr = false, waUrl = '') {
+  function setStatus(id, msg, isErr = false) {
     const el = document.getElementById(id);
     el.className = 'status show ' + (isErr ? 'err' : 'ok');
-    el.innerHTML = msg + (waUrl ? `<br/><a class="wa-link" href="${waUrl}" target="_blank" rel="noopener">Send on WhatsApp</a>` : '');
+    el.textContent = msg;
   }
 
   function setMicLock(lockedInputId) {
@@ -397,7 +398,7 @@
       if (!btn) return;
       const isCurrent = lockedInputId === id;
       btn.classList.toggle('listening', isCurrent);
-      btn.textContent = isCurrent ? 'Retry' : 'Speak';
+      btn.textContent = '🎤';
       btn.disabled = Boolean(lockedInputId) && !isCurrent;
     });
   }
@@ -423,6 +424,7 @@
     const inputEl = document.getElementById(inputId);
     const hint = document.getElementById('hint-' + inputId);
 
+    // One-click retry: always stops any prior session and clears for fresh speech
     stopActiveMic();
     inputEl.value = '';
 
@@ -436,8 +438,8 @@
     setMicLock(inputId);
 
     hint.textContent = digitsOnly
-      ? 'Listening slowly... tap Retry anytime to start over'
-      : 'Listening... pause to finish, or tap Retry to redo';
+      ? 'Listening slowly... tap mic again to redo'
+      : 'Listening... pause to finish, tap mic to redo';
     hint.classList.add('active');
 
     const resetSilenceTimer = () => {
@@ -458,7 +460,10 @@
       resetSilenceTimer();
     };
 
-    rec.onerror = () => stopActiveMic();
+    rec.onerror = () => {
+      hint.textContent = 'Mic error — tap mic to try again';
+      stopActiveMic();
+    };
     rec.onend = () => { if (activeMicInput === inputId) stopActiveMic(); };
 
     try { rec.start(); resetSilenceTimer(); } catch (err) { stopActiveMic(); }
@@ -518,7 +523,7 @@
     const t = calcBillTotals(qty, price);
     const el = document.getElementById('gstPreview');
     if (!t.gstOn || price <= 0) { el.textContent = ''; el.classList.remove('show'); return; }
-    el.textContent = `Base (Before GST): ₹${t.taxable.toFixed(2)} | CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Final (Incl. GST): ₹${t.grandTotal.toFixed(2)}`;
+    el.textContent = `CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Total: ₹${t.grandTotal.toFixed(2)}`;
     el.classList.add('show');
   }
 
@@ -545,7 +550,6 @@
       `Customer: ${bill.customerName || '-'} (${bill.village || '-'})`,
       totals.gstOn && buyerGstin ? `Buyer GSTIN: ${buyerGstin}` : '',
       `Item: ${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}`,
-      `Taxable (Before GST): ₹${totals.taxable.toFixed(2)}`,
       totals.gstOn ? `CGST (${totals.cgstPct}%): ₹${totals.cgstAmt.toFixed(2)}` : '',
       totals.gstOn ? `SGST (${totals.sgstPct}%): ₹${totals.sgstAmt.toFixed(2)}` : '',
       `*TOTAL (${bill.paymentMode}): ₹${totals.grandTotal.toFixed(2)}*`,
@@ -577,7 +581,7 @@
       <div class="rc-row"><span><b>Item</b></span><span><b>Amount</b></span></div>
       <div class="rc-row"><span>${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}</span><span>₹${t.taxable.toFixed(2)}</span></div>
       <div class="rc-line"></div>
-      <div class="rc-row"><span>Taxable Value (Before GST)</span><span>₹${t.taxable.toFixed(2)}</span></div>
+      <div class="rc-row"><span>Taxable Value</span><span>₹${t.taxable.toFixed(2)}</span></div>
       ${t.gstOn ? `
         <div class="rc-row"><span>CGST (${t.cgstPct}%)</span><span>₹${t.cgstAmt.toFixed(2)}</span></div>
         <div class="rc-row"><span>SGST (${t.sgstPct}%)</span><span>₹${t.sgstAmt.toFixed(2)}</span></div>
@@ -588,6 +592,37 @@
       <p class="rc-sub">Terms and conditions apply for all purchases</p>
       <p class="rc-sub">Thank you! Visit again.</p>
     `;
+  }
+
+  async function renderBillPngFile(receiptHtml, billId) {
+    const snap = document.getElementById('snapshot-wrap');
+    snap.innerHTML = receiptHtml;
+    const canvas = await html2canvas(snap, { scale: 2, backgroundColor: '#ffffff' });
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    return new File([blob], `${billId || 'SLGT-Bill'}.png`, { type: 'image/png' });
+  }
+
+  async function dispatchBillToWhatsApp(cleanPhone, billMeta, totals, receiptHtml) {
+    const waPhone = formatWhatsAppPhone(cleanPhone);
+    if (!waPhone) return;
+
+    const text = buildWhatsAppText(billMeta, totals);
+    try {
+      const pngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
+      if (navigator.canShare && navigator.canShare({ files: [pngFile] })) {
+        await navigator.share({
+          title: `Bill ${billMeta.billId} - SRI LAKSHMI GANAPATHI TYRES`,
+          text,
+          files: [pngFile]
+        });
+        return;
+      }
+    } catch (_) {
+      // Fall back to wa.me if share is cancelled or unsupported
+    }
+
+    const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, '_blank', 'noopener');
   }
 
   async function loadSku() {
@@ -608,7 +643,6 @@
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
     const totals = calcBillTotals(qty, salePrice);
     const cleanPhone = document.getElementById('phone').value.replace(/\D/g, '');
-    const waEnabled = document.getElementById('waEnabled').checked;
 
     const payload = {
       action: 'sale',
@@ -636,20 +670,12 @@
       village: payload.village, phone: payload.phone
     };
 
-    const waPhone = formatWhatsAppPhone(cleanPhone);
-    const waUrl = (waEnabled && waPhone)
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(buildWhatsAppText(billMeta, totals))}`
-      : '';
+    const receiptHtml = buildReceiptHtml(billMeta);
+    document.getElementById('receipt').innerHTML = receiptHtml;
+    setStatus('billStatus', `Saved Bill ${data.billId} • Total ₹${totals.grandTotal.toFixed(2)}`);
 
-    setStatus(
-      'billStatus',
-      `Saved Bill ${data.billId} (${data.discountFlag}) • Total ₹${totals.grandTotal.toFixed(2)}`,
-      false,
-      waUrl
-    );
-
-    document.getElementById('receipt').innerHTML = buildReceiptHtml(billMeta);
     window.print();
+    await dispatchBillToWhatsApp(cleanPhone, billMeta, totals, receiptHtml);
   }
 
   function setRateCat(cat, el) {
