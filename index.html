@@ -115,6 +115,7 @@
       background: linear-gradient(135deg, var(--gold-bright) 0%, var(--gold) 100%);
       color: var(--ink); box-shadow: 0 5px 14px rgba(200, 150, 62, 0.32);
     }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn.secondary {
       background: #e3e9f0; color: var(--navy); box-shadow: none; border: 1px solid var(--border);
     }
@@ -173,7 +174,6 @@
       margin-top: 14px; padding: 12px 13px; border: 1.5px solid var(--border);
       border-radius: 12px; background: var(--surface-alt);
     }
-    .gst-note { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--navy); }
     .gst-toggle {
       display: flex; align-items: center; gap: 10px; margin: 0;
       font-size: 13.5px; font-weight: 800; color: var(--navy); cursor: pointer;
@@ -224,7 +224,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6.8 • WA MANDATORY</span>
+      <span class="ver-pill">v6.9 • OPT WA</span>
     </div>
   </div>
 
@@ -282,7 +282,7 @@
       <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="speakInstant('village', false)">🎤</button>
     </div>
 
-    <label>Phone Number (Required for WhatsApp Invoice)</label>
+    <label>Phone Number (Optional unless WhatsApp send is checked)</label>
     <div class="row">
       <input id="phone" inputmode="numeric" placeholder="Tap mic to speak phone number" />
       <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="speakPhone('phone', 2500)">🎤</button>
@@ -295,7 +295,15 @@
     </select>
 
     <div class="gst-box">
-      <p class="gst-note">WhatsApp invoice delivery is mandatory on every bill (Meta Utility Template).</p>
+      <label class="gst-toggle">
+        <input type="checkbox" id="autoPrintBill" checked />
+        Print 80mm receipt after saving
+      </label>
+
+      <label class="gst-toggle" style="margin-top:10px;">
+        <input type="checkbox" id="autoWaBill" />
+        Send WhatsApp invoice (Optional)
+      </label>
 
       <label class="gst-toggle" style="margin-top:10px;">
         <input type="checkbox" id="gstEnabled" onchange="toggleGstFields()" />
@@ -329,7 +337,7 @@
 
     <div id="billSummary" class="total-banner">Total to Bill: ₹0.00 (0 items)</div>
 
-    <button type="button" class="btn" onclick="saveAndPrint()">Save, Send WA & Print Invoice</button>
+    <button id="saveBillBtn" type="button" class="btn" onclick="saveAndPrint()">Save Bill</button>
     <div id="billStatus" class="status"></div>
   </div>
 
@@ -727,6 +735,11 @@
     return new File([blob], `${billId || 'SLGT-Bill'}.png`, { type: 'image/png' });
   }
 
+  function printCurrentReceipt() {
+    if (!document.getElementById('receipt').innerHTML.trim()) return;
+    window.print();
+  }
+
   function downloadLastPng() {
     if (!lastPngFile) return;
     const url = URL.createObjectURL(lastPngFile);
@@ -782,9 +795,11 @@
       return setStatus('billStatus', 'SKU and Sale Price are required — enter them above or click + Add Tyre Type to Invoice.', true);
     }
 
+    const sendWa = document.getElementById('autoWaBill').checked;
+    const autoPrint = document.getElementById('autoPrintBill').checked;
     const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
-    if (cleanPhone.length < 10) {
-      return setStatus('billStatus', 'Customer phone number is mandatory to send the WhatsApp invoice.', true);
+    if (sendWa && cleanPhone.length < 10) {
+      return setStatus('billStatus', 'Enter a valid phone number to send WhatsApp invoice, or uncheck Send WhatsApp invoice.', true);
     }
 
     const totals = calcMultiTotals(items);
@@ -792,22 +807,23 @@
     const village = document.getElementById('village').value.trim();
     const paymentMode = document.getElementById('payMode').value;
 
-    const previewMeta = {
-      billId: 'SLGT-PENDING',
-      date: new Date().toLocaleString('en-IN'),
-      paymentMode, customerName, village, phone: cleanPhone
-    };
+    const btn = document.getElementById('saveBillBtn');
+    btn.disabled = true;
+    setStatus('billStatus', 'Saving bill...', false);
 
     let billPngBase64 = '';
     let billFilename = '';
-    try {
-      const previewPng = await renderBillPngFile(buildReceiptHtml(previewMeta, items), 'SLGT-Invoice');
-      if (previewPng) {
-        billPngBase64 = await blobToBase64(previewPng);
-        billFilename = previewPng.name;
+    if (sendWa && cleanPhone) {
+      try {
+        const previewMeta = { billId: 'SLGT-PENDING', date: new Date().toLocaleString('en-IN'), paymentMode, customerName, village, phone: cleanPhone };
+        const previewPng = await renderBillPngFile(buildReceiptHtml(previewMeta, items), 'SLGT-Invoice');
+        if (previewPng) {
+          billPngBase64 = await blobToBase64(previewPng);
+          billFilename = previewPng.name;
+        }
+      } catch (_) {
+        billPngBase64 = '';
       }
-    } catch (_) {
-      billPngBase64 = '';
     }
 
     const payload = {
@@ -823,7 +839,7 @@
       customerName,
       village,
       optInMarketing: true,
-      autoSendWhatsApp: true,
+      autoSendWhatsApp: sendWa,
       billPngBase64,
       billFilename
     };
@@ -851,13 +867,14 @@
 
       const canSharePng = Boolean(lastPngFile && navigator.canShare && navigator.canShare({ files: [lastPngFile] }));
       const actionsHtml = [
+        '<button type="button" class="mini-link" onclick="printCurrentReceipt()">Print 80mm</button>',
         lastPngFile ? '<button type="button" class="mini-link" onclick="downloadLastPng()">Download PNG</button>' : '',
         canSharePng ? '<button type="button" class="mini-link" onclick="shareLastPng()">Share PNG</button>' : ''
       ].filter(Boolean).join('');
 
-      const waMsg = data.whatsappSent
-        ? ' • Sent on WhatsApp'
-        : ` • WA failed (${data.waDebug || 'check template/payment'})`;
+      const waMsg = sendWa
+        ? (data.whatsappSent ? ' • Sent on WhatsApp' : ` • WA pending (${data.waDebug || 'check template/payment'})`)
+        : '';
 
       setStatus(
         'billStatus',
@@ -867,9 +884,13 @@
       );
 
       clearCart();
-      window.print();
+      if (autoPrint) {
+        setTimeout(() => window.print(), 120);
+      }
     } catch (err) {
       setStatus('billStatus', err.message, true);
+    } finally {
+      btn.disabled = false;
     }
   }
 
