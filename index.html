@@ -196,7 +196,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6 • GST-IN</span>
+      <span class="ver-pill">v6.1 • GST-IN</span>
     </div>
   </div>
 
@@ -595,34 +595,24 @@
   }
 
   async function renderBillPngFile(receiptHtml, billId) {
+    if (typeof html2canvas !== 'function') return null;
     const snap = document.getElementById('snapshot-wrap');
     snap.innerHTML = receiptHtml;
     const canvas = await html2canvas(snap, { scale: 2, backgroundColor: '#ffffff' });
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) return null;
     return new File([blob], `${billId || 'SLGT-Bill'}.png`, { type: 'image/png' });
   }
 
-  async function dispatchBillToWhatsApp(cleanPhone, billMeta, totals, receiptHtml) {
-    const waPhone = formatWhatsAppPhone(cleanPhone);
-    if (!waPhone) return;
-
-    const text = buildWhatsAppText(billMeta, totals);
-    try {
-      const pngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
-      if (navigator.canShare && navigator.canShare({ files: [pngFile] })) {
-        await navigator.share({
-          title: `Bill ${billMeta.billId} - SRI LAKSHMI GANAPATHI TYRES`,
-          text,
-          files: [pngFile]
-        });
-        return;
-      }
-    } catch (_) {
-      // Fall back to wa.me if share is cancelled or unsupported
-    }
-
-    const waUrl = `https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`;
-    window.open(waUrl, '_blank', 'noopener');
+  function triggerPngDownload(file) {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
   async function loadSku() {
@@ -672,10 +662,42 @@
 
     const receiptHtml = buildReceiptHtml(billMeta);
     document.getElementById('receipt').innerHTML = receiptHtml;
-    setStatus('billStatus', `Saved Bill ${data.billId} • Total ₹${totals.grandTotal.toFixed(2)}`);
 
+    // 1) Render PNG before print dialog consumes gesture/focus
+    let pngFile = null;
+    try {
+      pngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
+    } catch (_) {
+      pngFile = null;
+    }
+
+    // 2) Open 80mm thermal print
     window.print();
-    await dispatchBillToWhatsApp(cleanPhone, billMeta, totals, receiptHtml);
+
+    // 3) Share PNG if supported; otherwise download PNG + open WhatsApp text
+    const waPhone = formatWhatsAppPhone(cleanPhone);
+    const text = buildWhatsAppText(billMeta, totals);
+
+    if (pngFile && navigator.canShare && navigator.canShare({ files: [pngFile] })) {
+      try {
+        await navigator.share({
+          title: `Bill ${billMeta.billId} - SRI LAKSHMI GANAPATHI TYRES`,
+          text,
+          files: [pngFile]
+        });
+        setStatus('billStatus', `Saved ${data.billId} • Printed & shared PNG`);
+        return;
+      } catch (_) {
+        triggerPngDownload(pngFile);
+      }
+    } else if (pngFile) {
+      triggerPngDownload(pngFile);
+    }
+
+    if (waPhone) {
+      window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
+    }
+    setStatus('billStatus', `Saved ${data.billId} • Printed${pngFile ? ' & PNG downloaded' : ''}`);
   }
 
   function setRateCat(cat, el) {
