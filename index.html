@@ -224,7 +224,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v7.0 • SERIAL</span>
+      <span class="ver-pill">v7.1 • SERIAL</span>
     </div>
   </div>
 
@@ -247,7 +247,7 @@
     <div class="row">
       <div style="flex:1;">
         <label>Qty</label>
-        <input id="qty" type="number" min="1" value="1" oninput="updateGstPreview()" />
+        <input id="qty" type="number" min="1" value="1" oninput="syncSerialSlots(); updateGstPreview();" />
       </div>
       <div style="flex:2;">
         <label>Sale Price (₹ per tyre, Incl. GST)</label>
@@ -255,8 +255,8 @@
       </div>
     </div>
 
-    <label>DOT / Serial No. (Recommended for Lorry tyres; comma-separate if Qty &gt; 1)</label>
-    <input id="dotSerial" placeholder="e.g. DOT 7A2B 2426 or S101, S102" />
+    <label>Sidewall DOT / Serial No(s). (For Warranty &amp; Purchase Proof)</label>
+    <div id="serialSlots"></div>
 
     <button type="button" class="action-btn add" onclick="addCurrentSkuToCart()">+ Add Tyre Type to Invoice</button>
 
@@ -341,7 +341,7 @@
 
     <div id="billSummary" class="total-banner">Total to Bill: ₹0.00 (0 items)</div>
 
-    <button id="saveBillBtn" type="button" class="btn" onclick="saveAndPrint()">Save Bill</button>
+    <button id="saveBillBtn" type="button" class="btn" onclick="saveAndPrint()">Save &amp; Print Bill</button>
     <div id="billStatus" class="status"></div>
   </div>
 
@@ -528,6 +528,53 @@
     try { rec.start(); resetTimer(); } catch (_) { stopActiveMic(); }
   }
 
+  function speakSerialSlot(btn) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return alert('Voice recognition is not supported in this browser.');
+    const input = btn.closest('.row').querySelector('.serial-inp');
+    const rec = new SR();
+    rec.lang = document.getElementById('voiceLang').value;
+    rec.continuous = false;
+    rec.interimResults = false;
+    rec.onresult = (e) => {
+      const txt = (e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '').toUpperCase().trim();
+      input.value = txt.replace(/[^A-Z0-9\s-]/g, '').trim();
+    };
+    rec.start();
+  }
+
+  function syncSerialSlots() {
+    const qty = Math.max(1, Math.min(20, Number(document.getElementById('qty').value) || 1));
+    const wrap = document.getElementById('serialSlots');
+    const existing = Array.from(wrap.querySelectorAll('.serial-inp')).map(i => i.value);
+    wrap.innerHTML = '';
+    for (let i = 0; i < qty; i++) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      if (i > 0) row.style.marginTop = '7px';
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'serial-inp';
+      inp.placeholder = qty === 1 ? 'e.g. 2236 or DOT 7A2B 2426' : `Tyre ${i + 1} sidewall serial`;
+      inp.value = existing[i] || '';
+      const mic = document.createElement('button');
+      mic.type = 'button';
+      mic.className = 'mic-btn mic-phone';
+      mic.textContent = '🎤';
+      mic.onclick = () => speakSerialSlot(mic);
+      row.appendChild(inp);
+      row.appendChild(mic);
+      wrap.appendChild(row);
+    }
+  }
+
+  function readSerialInputValue() {
+    return Array.from(document.querySelectorAll('#serialSlots .serial-inp'))
+      .map(i => i.value.trim().toUpperCase())
+      .filter(Boolean)
+      .join(', ');
+  }
+
   function toggleScan(target) {
     scanTarget = target;
     const readerEl = document.getElementById('reader');
@@ -549,7 +596,7 @@
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Number(document.getElementById('qty').value) || 1;
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
-    const dotSerial = document.getElementById('dotSerial').value.trim().toUpperCase();
+    const dotSerial = readSerialInputValue();
     if (!sku || salePrice <= 0) return [];
     return [{ sku, qty, salePrice, dotSerial, label: lastSkuInfo ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku }];
   }
@@ -558,7 +605,7 @@
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Number(document.getElementById('qty').value) || 1;
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
-    const dotSerial = document.getElementById('dotSerial').value.trim().toUpperCase();
+    const dotSerial = readSerialInputValue();
     if (!sku || salePrice <= 0) {
       return setStatus('billStatus', 'Enter valid SKU and Sale Price before adding.', true);
     }
@@ -568,7 +615,7 @@
     document.getElementById('billSku').value = '';
     document.getElementById('qty').value = 1;
     document.getElementById('salePrice').value = '';
-    document.getElementById('dotSerial').value = '';
+    syncSerialSlots();
     lastSkuInfo = null;
     document.getElementById('billTitle').textContent = 'Added to invoice — scan/enter next tyre category or save';
     renderCart();
@@ -689,7 +736,7 @@
       `Items: ${itemLines}`,
       totals.gstOn ? `CGST (${totals.cgstPct}%): ₹${totals.cgstAmt.toFixed(2)} | SGST (${totals.sgstPct}%): ₹${totals.sgstAmt.toFixed(2)}` : '',
       `Total (${bill.paymentMode}): ₹${totals.grandTotal.toFixed(2)}`,
-      'Terms and conditions apply for all purchases. Thank you for visiting.'
+      'Sidewall serials recorded for warranty & shop purchase proof. Thank you!'
     ].filter(Boolean).join('\n');
   }
 
@@ -731,7 +778,7 @@
       <div class="rc-line"></div>
       <div class="rc-row rc-grand"><span>TOTAL (${bill.paymentMode})</span><span>₹${t.grandTotal.toFixed(2)}</span></div>
       <div class="rc-line"></div>
-      <p class="rc-sub">Terms and conditions apply for all purchases.</p>
+      <p class="rc-sub">Sidewall serials recorded for warranty &amp; shop purchase proof.</p>
       <p class="rc-sub">Thank you! Visit again.</p>
     `;
   }
@@ -996,6 +1043,7 @@
     }
   }
 
+  syncSerialSlots();
   updateGstPreview();
 </script>
 </body>
