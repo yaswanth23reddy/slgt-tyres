@@ -84,6 +84,7 @@
       color: #ffffff; font-size: 14px; font-weight: 700; cursor: pointer; flex-shrink: 0;
     }
     .action-btn.scan { background: #2c5282; }
+    .action-btn.add { background: #1e5631; width: 100%; margin-top: 10px; }
 
     .mic-btn {
       width: 54px; height: 48px; border-radius: 12px;
@@ -124,6 +125,24 @@
       font-size: 12.5px; font-weight: 700;
     }
 
+    .cart-box {
+      margin-top: 12px; border: 1.5px solid var(--border); border-radius: 12px;
+      padding: 10px 12px; background: var(--surface-alt);
+    }
+    .cart-title {
+      font-size: 12.5px; font-weight: 800; color: var(--navy);
+      margin-bottom: 6px; display: flex; justify-content: space-between; align-items: center;
+    }
+    .cart-row {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; padding: 6px 0; border-bottom: 1px dashed #cbd5e1; font-size: 13px;
+    }
+    .cart-row:last-child { border-bottom: 0; }
+    .rm-btn {
+      border: 0; background: #fee2e2; color: #991b1b; font-weight: 700;
+      border-radius: 6px; padding: 3px 8px; cursor: pointer;
+    }
+
     .chip-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
     .chip {
       padding: 8px 12px; border-radius: 9px; border: 1px solid var(--border);
@@ -149,6 +168,7 @@
       margin-top: 14px; padding: 12px 13px; border: 1.5px solid var(--border);
       border-radius: 12px; background: var(--surface-alt);
     }
+    .gst-note { margin: 0; font-size: 12.5px; font-weight: 700; color: var(--navy); }
     .gst-toggle {
       display: flex; align-items: center; gap: 10px; margin: 0;
       font-size: 13.5px; font-weight: 800; color: var(--navy); cursor: pointer;
@@ -199,7 +219,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6.5 • GST-IN</span>
+      <span class="ver-pill">v6.7 • WA MANDATORY</span>
     </div>
   </div>
 
@@ -219,6 +239,26 @@
     </div>
     <div id="billTitle" class="sku-banner">Scan or enter SKU to load tyre details</div>
 
+    <div class="row">
+      <div style="flex:1;">
+        <label>Qty</label>
+        <input id="qty" type="number" min="1" value="1" oninput="updateGstPreview()" />
+      </div>
+      <div style="flex:2;">
+        <label>Sale Price (₹ per tyre, Incl. GST)</label>
+        <input id="salePrice" type="number" min="1" placeholder="24500" oninput="updateGstPreview()" />
+      </div>
+    </div>
+    <button type="button" class="action-btn add" onclick="addCurrentSkuToCart()">+ Add Tyre Type to Invoice</button>
+
+    <div class="cart-box">
+      <div class="cart-title">
+        <span>Invoice Items (<span id="cartCount">0</span>)</span>
+        <button type="button" class="rm-btn" onclick="clearCart()">Clear</button>
+      </div>
+      <div id="cartList"><span style="color:var(--muted);font-size:12.5px;">No multi-item rows yet — save directly or click + Add Tyre Type to Invoice.</span></div>
+    </div>
+
     <label>Voice Language</label>
     <select id="voiceLang">
       <option value="te-IN">Telugu (te-IN)</option>
@@ -237,21 +277,10 @@
       <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="speakInstant('village', false)">🎤</button>
     </div>
 
-    <label>Phone Number</label>
+    <label>Phone Number (Required for WhatsApp Invoice)</label>
     <div class="row">
       <input id="phone" inputmode="numeric" placeholder="Tap mic to speak phone number" />
       <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="speakPhone('phone', 2500)">🎤</button>
-    </div>
-
-    <div class="row">
-      <div style="flex:1;">
-        <label>Qty</label>
-        <input id="qty" type="number" min="1" value="1" oninput="updateGstPreview()" />
-      </div>
-      <div style="flex:2;">
-        <label>Sale Price (₹ per tyre, Incl. GST)</label>
-        <input id="salePrice" type="number" min="1" placeholder="24500" oninput="updateGstPreview()" />
-      </div>
     </div>
 
     <label>Payment Mode</label>
@@ -261,10 +290,7 @@
     </select>
 
     <div class="gst-box">
-      <label class="gst-toggle">
-        <input type="checkbox" id="autoWaBill" />
-        Auto-send bill PNG on WhatsApp (requires backend API)
-      </label>
+      <p class="gst-note">WhatsApp invoice delivery is mandatory on every bill (Meta Utility Template).</p>
 
       <label class="gst-toggle" style="margin-top:10px;">
         <input type="checkbox" id="gstEnabled" onchange="toggleGstFields()" />
@@ -296,7 +322,7 @@
       </div>
     </div>
 
-    <button type="button" class="btn" onclick="saveAndPrint()">Save and Print bill</button>
+    <button type="button" class="btn" onclick="saveAndPrint()">Save, Send WA & Print Invoice</button>
     <div id="billStatus" class="status"></div>
   </div>
 
@@ -381,6 +407,7 @@
   const MIC_FIELDS = ['custName', 'village', 'phone'];
   let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
   let activeRec = null, activeMicInput = null, silenceTimer = null, lastPngFile = null, lastShareText = '';
+  let billItems = [];
 
   function showTab(id, el) {
     stopActiveMic();
@@ -498,6 +525,59 @@
     }).catch(() => alert('Camera permission denied or unavailable.'));
   }
 
+  function getEffectiveItems() {
+    if (billItems.length) return billItems.slice();
+    const sku = document.getElementById('billSku').value.trim().toUpperCase();
+    const qty = Number(document.getElementById('qty').value) || 1;
+    const salePrice = Number(document.getElementById('salePrice').value) || 0;
+    if (!sku || salePrice <= 0) return [];
+    return [{ sku, qty, salePrice, label: lastSkuInfo ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku }];
+  }
+
+  function addCurrentSkuToCart() {
+    const sku = document.getElementById('billSku').value.trim().toUpperCase();
+    const qty = Number(document.getElementById('qty').value) || 1;
+    const salePrice = Number(document.getElementById('salePrice').value) || 0;
+    if (!sku || salePrice <= 0) return setStatus('billStatus', 'Enter valid SKU and Sale Price before adding.', true);
+
+    const label = lastSkuInfo && lastSkuInfo.sku === sku ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku;
+    billItems.push({ sku, qty, salePrice, label });
+    document.getElementById('billSku').value = '';
+    document.getElementById('qty').value = 1;
+    document.getElementById('salePrice').value = '';
+    lastSkuInfo = null;
+    document.getElementById('billTitle').textContent = 'Added to invoice — scan/enter next tyre category or save';
+    renderCart();
+    updateGstPreview();
+  }
+
+  function removeCartItem(i) {
+    billItems.splice(i, 1);
+    renderCart();
+    updateGstPreview();
+  }
+
+  function clearCart() {
+    billItems = [];
+    renderCart();
+    updateGstPreview();
+  }
+
+  function renderCart() {
+    document.getElementById('cartCount').textContent = billItems.length;
+    const el = document.getElementById('cartList');
+    if (!billItems.length) {
+      el.innerHTML = '<span style="color:var(--muted);font-size:12.5px;">No multi-item rows yet — save directly or click + Add Tyre Type to Invoice.</span>';
+      return;
+    }
+    el.innerHTML = billItems.map((it, i) => `
+      <div class="cart-row">
+        <div><b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span></div>
+        <div><b>₹${(it.qty * it.salePrice).toFixed(2)}</b> <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button></div>
+      </div>
+    `).join('');
+  }
+
   function toggleGstFields() {
     const enabled = document.getElementById('gstEnabled').checked;
     document.getElementById('gstSection').style.display = enabled ? 'block' : 'none';
@@ -512,8 +592,8 @@
     updateGstPreview();
   }
 
-  function calcBillTotals(qty, unitPrice) {
-    const grandTotal = +(qty * unitPrice).toFixed(2);
+  function calcMultiTotals(items) {
+    const grandTotal = +items.reduce((s, it) => s + (Number(it.qty) || 1) * (Number(it.salePrice) || 0), 0).toFixed(2);
     const gstOn = document.getElementById('gstEnabled').checked;
     const cgstPct = gstOn ? (parseFloat(document.getElementById('cgstPct').value) || 0) : 0;
     const sgstPct = gstOn ? (parseFloat(document.getElementById('sgstPct').value) || 0) : 0;
@@ -531,11 +611,10 @@
   }
 
   function updateGstPreview() {
-    const qty = Number(document.getElementById('qty').value) || 1;
-    const price = Number(document.getElementById('salePrice').value) || 0;
-    const t = calcBillTotals(qty, price);
+    const items = getEffectiveItems();
+    const t = calcMultiTotals(items);
     const el = document.getElementById('gstPreview');
-    if (!t.gstOn || price <= 0) { el.textContent = ''; el.classList.remove('show'); return; }
+    if (!t.gstOn || t.grandTotal <= 0) { el.textContent = ''; el.classList.remove('show'); return; }
     el.textContent = `CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Total: ₹${t.grandTotal.toFixed(2)}`;
     el.classList.add('show');
   }
@@ -559,26 +638,33 @@
     });
   }
 
-  function buildReceiptCaption(bill, totals) {
+  function buildReceiptCaption(bill, items, totals) {
     const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
     const docTitle = totals.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
+    const itemLines = items.map(it => `${it.sku} x ${it.qty} @ ₹${it.salePrice}`).join(', ');
     return [
       `${docTitle} - SRI LAKSHMI GANAPATHI TYRES`,
       `Bill: ${bill.billId} | ${bill.date}`,
       `Customer: ${bill.customerName || '-'} (${bill.village || '-'})`,
       bill.phone ? `Phone: ${bill.phone}` : '',
       totals.gstOn && buyerGstin ? `Buyer GSTIN: ${buyerGstin}` : '',
-      `Item: ${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}`,
+      `Items: ${itemLines}`,
       totals.gstOn ? `CGST (${totals.cgstPct}%): ₹${totals.cgstAmt.toFixed(2)} | SGST (${totals.sgstPct}%): ₹${totals.sgstAmt.toFixed(2)}` : '',
       `Total (${bill.paymentMode}): ₹${totals.grandTotal.toFixed(2)}`,
       'Terms and conditions apply for all purchases. Thank you for visiting.'
     ].filter(Boolean).join('\n');
   }
 
-  function buildReceiptHtml(bill) {
-    const t = calcBillTotals(bill.qty, bill.salePrice);
+  function buildReceiptHtml(bill, items) {
+    const t = calcMultiTotals(items);
     const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
     const docTitle = t.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
+    const rowsHtml = items.map(it => `
+      <div class="rc-row">
+        <span>${it.sku} x ${it.qty} @ ₹${it.salePrice}</span>
+        <span>₹${(it.qty * it.salePrice).toFixed(2)}</span>
+      </div>
+    `).join('');
 
     return `
       <p class="rc-doc">${docTitle}</p>
@@ -596,7 +682,7 @@
       ${t.gstOn && buyerGstin ? `<div class="rc-meta"><b>Buyer GSTIN:</b> ${buyerGstin}</div>` : ''}
       <div class="rc-line"></div>
       <div class="rc-row"><span><b>Item</b></span><span><b>Amount</b></span></div>
-      <div class="rc-row"><span>${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}</span><span>₹${t.taxable.toFixed(2)}</span></div>
+      ${rowsHtml}
       <div class="rc-line"></div>
       <div class="rc-row"><span>Taxable Value</span><span>₹${t.taxable.toFixed(2)}</span></div>
       ${t.gstOn ? `
@@ -650,7 +736,7 @@
     const res = await fetch(`${API_URL}?mode=sku&code=${encodeURIComponent(sku)}`);
     const data = await res.json();
     if (!data.ok) return setStatus('billStatus', data.error, true);
-    lastSkuInfo = data.item;
+    lastSkuInfo = { ...data.item, sku };
     document.getElementById('billTitle').textContent = `${data.item.brand} — ${data.item.size} (${data.item.stockStatus})`;
     document.getElementById('salePrice').value = data.item.defaultPrice || '';
     updateGstPreview();
@@ -658,12 +744,15 @@
 
   async function saveAndPrint() {
     stopActiveMic();
-    const qty = Number(document.getElementById('qty').value) || 1;
-    const salePrice = Number(document.getElementById('salePrice').value) || 0;
-    const totals = calcBillTotals(qty, salePrice);
+    const items = getEffectiveItems();
+    if (!items.length) return setStatus('billStatus', 'Add at least one tyre SKU and price.', true);
+
     const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
-    const autoWaBill = document.getElementById('autoWaBill').checked;
-    const sku = document.getElementById('billSku').value.trim().toUpperCase();
+    if (cleanPhone.length < 10) {
+      return setStatus('billStatus', 'Customer phone number is mandatory to send the WhatsApp invoice.', true);
+    }
+
+    const totals = calcMultiTotals(items);
     const customerName = document.getElementById('custName').value.trim();
     const village = document.getElementById('village').value.trim();
     const paymentMode = document.getElementById('payMode').value;
@@ -671,30 +760,24 @@
     const previewMeta = {
       billId: 'SLGT-PENDING',
       date: new Date().toLocaleString('en-IN'),
-      sku, qty, salePrice, paymentMode, customerName, village, phone: cleanPhone
+      paymentMode, customerName, village, phone: cleanPhone
     };
 
     let billPngBase64 = '';
     let billFilename = '';
-    let previewReceiptHtml = buildReceiptHtml(previewMeta);
-    let previewPngFile = null;
-
-    if (autoWaBill && cleanPhone) {
-      try {
-        previewPngFile = await renderBillPngFile(previewReceiptHtml, 'SLGT-Bill');
-        if (previewPngFile) {
-          billPngBase64 = await blobToBase64(previewPngFile);
-          billFilename = previewPngFile.name;
-        }
-      } catch (_) {
-        billPngBase64 = '';
+    try {
+      const previewPng = await renderBillPngFile(buildReceiptHtml(previewMeta, items), 'SLGT-Invoice');
+      if (previewPng) {
+        billPngBase64 = await blobToBase64(previewPng);
+        billFilename = previewPng.name;
       }
+    } catch (_) {
+      billPngBase64 = '';
     }
 
     const payload = {
       action: 'sale',
-      sku,
-      qty, salePrice,
+      items,
       gstEnabled: totals.gstOn,
       cgstPct: totals.cgstPct, sgstPct: totals.sgstPct,
       cgstAmt: totals.cgstAmt, sgstAmt: totals.sgstAmt,
@@ -705,7 +788,7 @@
       customerName,
       village,
       optInMarketing: true,
-      autoSendWhatsApp: autoWaBill,
+      autoSendWhatsApp: true,
       billPngBase64,
       billFilename
     };
@@ -717,12 +800,12 @@
     const billMeta = {
       billId: data.billId,
       date: new Date().toLocaleString('en-IN'),
-      sku, qty, salePrice, paymentMode, customerName, village, phone: cleanPhone
+      paymentMode, customerName, village, phone: cleanPhone
     };
 
-    const receiptHtml = buildReceiptHtml(billMeta);
+    const receiptHtml = buildReceiptHtml(billMeta, items);
     document.getElementById('receipt').innerHTML = receiptHtml;
-    lastShareText = buildReceiptCaption(billMeta, totals);
+    lastShareText = buildReceiptCaption(billMeta, items, totals);
 
     try {
       lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
@@ -738,15 +821,16 @@
 
     const waMsg = data.whatsappSent
       ? ' • Sent on WhatsApp'
-      : (autoWaBill ? ' • Auto-send skipped/failed (check Meta test recipient & API)' : '');
+      : ` • WA failed (${data.waDebug || 'check Meta template/payment'})`;
 
     setStatus(
       'billStatus',
-      `Saved ${data.billId} • Total ₹${totals.grandTotal.toFixed(2)}${waMsg}`,
+      `Saved ${data.billId} (${items.length} row(s)) • Total ₹${totals.grandTotal.toFixed(2)}${waMsg}`,
       false,
       actionsHtml
     );
 
+    clearCart();
     window.print();
   }
 
@@ -777,16 +861,16 @@
         <td><b>${it.sku}</b><br/><span style="color:#52637a">${it.size} • ${it.stockStatus}</span></td>
         <td>₹${it.price.toLocaleString('en-IN')}</td>
         <td><b>₹${(it.price * mult).toLocaleString('en-IN')}</b></td>
-        <td><button class="chip" onclick="startBillFromRate('${it.sku}', ${mult})">Bill</button></td>
+        <td><button class="chip" onclick="addFromRate('${it.sku}', '${it.brand} ${it.size}', ${mult}, ${it.price})">+ Bill</button></td>
       </tr>
     `).join('');
   }
 
-  function startBillFromRate(sku, qty) {
-    document.getElementById('billSku').value = sku;
-    document.getElementById('qty').value = qty;
+  function addFromRate(sku, label, qty, salePrice) {
+    billItems.push({ sku, qty, salePrice, label });
+    renderCart();
+    updateGstPreview();
     showTab('bill', document.querySelector('.tabs .tab'));
-    loadSku();
   }
 
   async function submitPurchase() {
