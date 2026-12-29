@@ -31,11 +31,35 @@
     .status { margin-top:10px; font-size:13px; padding:8px 10px; border-radius:8px; background:#0f172a; display:none; }
     .status.show { display:block; }
     #reader { width:100%; border-radius:10px; overflow:hidden; margin-top:8px; }
+    .gst-box { margin-top:12px; padding:10px; border:1px solid #334155; border-radius:8px; background:#0f172a; }
+    .gst-toggle { display:flex; align-items:center; gap:8px; margin:0; font-size:13px; font-weight:600; color:var(--text); cursor:pointer; }
+    .gst-toggle input { width:auto; margin:0; }
+    .gst-preview { margin-top:8px; font-size:12px; color:#fbbf24; line-height:1.4; }
     #receipt { display:none; }
     @media print {
+      @page { size: 80mm auto; margin: 2mm; }
       body * { visibility:hidden; }
       #receipt, #receipt * { visibility:visible; }
-      #receipt { display:block; position:fixed; left:0; top:0; width:58mm; font-size:11px; color:#000; background:#fff; padding:4mm; }
+      #receipt {
+        display:block !important;
+        position:absolute;
+        left:0;
+        top:0;
+        width:76mm;
+        font-family:'Courier New',monospace;
+        font-size:11.5px;
+        line-height:1.35;
+        color:#000;
+        background:#fff;
+        padding:2mm;
+      }
+      .rc-doc { font-size:10.5px; font-weight:700; text-align:center; letter-spacing:1px; margin:0 0 2px; }
+      .rc-title { font-size:17px; font-weight:900; text-align:center; letter-spacing:0.3px; margin:0; }
+      .rc-apollo { font-size:8.5px; text-align:center; text-transform:uppercase; letter-spacing:0.7px; margin:2px 0 4px; }
+      .rc-sub { font-size:9.5px; text-align:center; margin:1px 0; }
+      .rc-line { border-top:1px dashed #000; margin:5px 0; }
+      .rc-row { display:flex; justify-content:space-between; gap:6px; margin:2px 0; }
+      .rc-grand { font-size:14px; font-weight:900; margin-top:3px; }
     }
   </style>
 </head>
@@ -87,11 +111,11 @@
     <div class="row">
       <div style="flex:1;">
         <label>Qty</label>
-        <input id="qty" type="number" min="1" value="1" />
+        <input id="qty" type="number" min="1" value="1" oninput="updateGstPreview()" />
       </div>
       <div style="flex:2;">
         <label>Sale Price (₹ per tyre)</label>
-        <input id="salePrice" type="number" min="1" placeholder="2000" />
+        <input id="salePrice" type="number" min="1" placeholder="2000" oninput="updateGstPreview()" />
       </div>
     </div>
 
@@ -101,7 +125,38 @@
       <option value="UPI">UPI</option>
     </select>
 
-    <button class="btn" onclick="saveAndPrint()">Save Bill & Print 58mm</button>
+    <div class="gst-box">
+      <label class="gst-toggle">
+        <input type="checkbox" id="gstEnabled" onchange="toggleGstFields()" />
+        Include GST Bill (Optional)
+      </label>
+
+      <div id="gstSection" style="display:none; margin-top:10px;">
+        <label style="margin-top:0;">GST Slab</label>
+        <select id="gstRate" onchange="syncGstSplit()">
+          <option value="18">18% (CGST 9% + SGST 9%)</option>
+          <option value="5">5% (CGST 2.5% + SGST 2.5%)</option>
+        </select>
+
+        <div class="row" style="margin-top:6px;">
+          <div style="flex:1;">
+            <label>CGST %</label>
+            <input id="cgstPct" type="number" step="0.5" value="9" oninput="updateGstPreview()" />
+          </div>
+          <div style="flex:1;">
+            <label>SGST %</label>
+            <input id="sgstPct" type="number" step="0.5" value="9" oninput="updateGstPreview()" />
+          </div>
+        </div>
+
+        <label>Customer GSTIN (Optional)</label>
+        <input id="customerGstin" type="text" placeholder="Buyer GSTIN if applicable" />
+
+        <div id="gstPreview" class="gst-preview"></div>
+      </div>
+    </div>
+
+    <button class="btn" onclick="saveAndPrint()">Save Bill & Print Thermal</button>
     <div id="billStatus" class="status"></div>
   </div>
 
@@ -181,6 +236,7 @@
 
 <script>
   const API_URL = 'https://script.google.com/macros/s/AKfycbz8S7eW1MQzZGtGxSyJCIrzRcM2Kl2uNRhy2OHYFj7u-iE5jhVLdv2LHXryJZ1ZUHNr/exec';
+  const SHOP_GSTIN = '37BHGPY1734F1Z4';
   let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
 
   function showTab(id, el) {
@@ -231,6 +287,79 @@
     }).catch(() => alert('Camera permission denied or unavailable.'));
   }
 
+  function toggleGstFields() {
+    const enabled = document.getElementById('gstEnabled').checked;
+    document.getElementById('gstSection').style.display = enabled ? 'block' : 'none';
+    updateGstPreview();
+  }
+
+  function syncGstSplit() {
+    const rate = parseFloat(document.getElementById('gstRate').value) || 0;
+    const half = (rate / 2).toString();
+    document.getElementById('cgstPct').value = half;
+    document.getElementById('sgstPct').value = half;
+    updateGstPreview();
+  }
+
+  function calcBillTotals(qty, unitPrice) {
+    const taxable = +(qty * unitPrice).toFixed(2);
+    const gstOn = document.getElementById('gstEnabled').checked;
+    const cgstPct = gstOn ? (parseFloat(document.getElementById('cgstPct').value) || 0) : 0;
+    const sgstPct = gstOn ? (parseFloat(document.getElementById('sgstPct').value) || 0) : 0;
+    const cgstAmt = +(taxable * cgstPct / 100).toFixed(2);
+    const sgstAmt = +(taxable * sgstPct / 100).toFixed(2);
+    const grandTotal = +(taxable + cgstAmt + sgstAmt).toFixed(2);
+    return { gstOn, taxable, cgstPct, sgstPct, cgstAmt, sgstAmt, grandTotal };
+  }
+
+  function updateGstPreview() {
+    const qty = Number(document.getElementById('qty').value) || 1;
+    const price = Number(document.getElementById('salePrice').value) || 0;
+    const t = calcBillTotals(qty, price);
+    const el = document.getElementById('gstPreview');
+    if (!t.gstOn) {
+      el.textContent = '';
+      return;
+    }
+    el.textContent = `Before GST: ₹${t.taxable.toFixed(2)} | CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Final: ₹${t.grandTotal.toFixed(2)}`;
+  }
+
+  function buildReceiptHtml(bill) {
+    const t = calcBillTotals(bill.qty, bill.salePrice);
+    const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
+    const docTitle = t.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
+
+    return `
+      <p class="rc-doc">${docTitle}</p>
+      <p class="rc-title">SRI LAKSHMI GANAPATHI TYRES</p>
+      <p class="rc-apollo">Authorized Apollo Tyres Dealer</p>
+      <p class="rc-sub">Prop: N. Yaswanth Kumar Reddy</p>
+      <p class="rc-sub">Bypass road, near Bharath gas company,</p>
+      <p class="rc-sub">Mylavaram, 521230, NTR district</p>
+      <p class="rc-sub"><b>Ph:</b> 9985223245, 8499827355</p>
+      <p class="rc-sub"><b>GSTIN:</b> ${SHOP_GSTIN}</p>
+      <div class="rc-line"></div>
+      <div class="rc-row"><span><b>Bill:</b> ${bill.billId}</span><span>${bill.date}</span></div>
+      <div><b>Customer:</b> ${bill.customerName || '-'} (${bill.village || '-'})</div>
+      <div><b>Phone:</b> ${bill.phone || '-'}</div>
+      ${t.gstOn && buyerGstin ? `<div><b>Buyer GSTIN:</b> ${buyerGstin}</div>` : ''}
+      <div class="rc-line"></div>
+      <div class="rc-row"><span><b>Item</b></span><span><b>Amount</b></span></div>
+      <div class="rc-row"><span>${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}</span><span>₹${t.taxable.toFixed(2)}</span></div>
+      <div class="rc-line"></div>
+      <div class="rc-row"><span>Before GST</span><span>₹${t.taxable.toFixed(2)}</span></div>
+      ${t.gstOn ? `
+        <div class="rc-row"><span>CGST (${t.cgstPct}%)</span><span>₹${t.cgstAmt.toFixed(2)}</span></div>
+        <div class="rc-row"><span>SGST (${t.sgstPct}%)</span><span>₹${t.sgstAmt.toFixed(2)}</span></div>
+      ` : ''}
+      <div class="rc-line"></div>
+      <div class="rc-row rc-grand"><span>TOTAL (${bill.paymentMode})</span><span>₹${t.grandTotal.toFixed(2)}</span></div>
+      <div class="rc-line"></div>
+      <p class="rc-sub">Terms and conditions apply for all purchases</p>
+      <p class="rc-sub">Thank you! Visit again.</p>
+    `;
+  }
+
   async function loadSku() {
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     if (!sku) return;
@@ -240,40 +369,48 @@
     lastSkuInfo = data.item;
     document.getElementById('billTitle').textContent = `${data.item.brand} — ${data.item.size} (${data.item.stockStatus})`;
     document.getElementById('salePrice').value = data.item.defaultPrice || '';
+    updateGstPreview();
   }
 
   async function saveAndPrint() {
+    const qty = Number(document.getElementById('qty').value) || 1;
+    const salePrice = Number(document.getElementById('salePrice').value) || 0;
+    const totals = calcBillTotals(qty, salePrice);
+
     const payload = {
       action: 'sale',
       sku: document.getElementById('billSku').value.trim().toUpperCase(),
-      qty: Number(document.getElementById('qty').value) || 1,
-      salePrice: Number(document.getElementById('salePrice').value) || 0,
+      qty,
+      salePrice,
+      gstEnabled: totals.gstOn,
+      cgstPct: totals.cgstPct,
+      sgstPct: totals.sgstPct,
+      cgstAmt: totals.cgstAmt,
+      sgstAmt: totals.sgstAmt,
+      grandTotal: totals.grandTotal,
+      buyerGstin: document.getElementById('customerGstin').value.trim().toUpperCase(),
       paymentMode: document.getElementById('payMode').value,
       phone: document.getElementById('phone').value.replace(/\D/g, ''),
       customerName: document.getElementById('custName').value.trim(),
       village: document.getElementById('village').value.trim()
     };
+
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
     const data = await res.json();
     if (!data.ok) return setStatus('billStatus', data.error, true);
-    setStatus('billStatus', `Saved Bill ${data.billId} (${data.discountFlag})`);
+    setStatus('billStatus', `Saved Bill ${data.billId} (${data.discountFlag}) • Total ₹${totals.grandTotal.toFixed(2)}`);
 
-    const total = payload.qty * payload.salePrice;
-    document.getElementById('receipt').innerHTML = `
-      <b>SRI LAKSHMI GANAPATHI TYRES</b><br/>
-      Mylavaram, AP<br/>
-      Bill: ${data.billId}<br/>
-      Date: ${new Date().toLocaleString()}<br/>
-      ------------------------<br/>
-      SKU: ${payload.sku}<br/>
-      Qty: ${payload.qty} x ₹${payload.salePrice} = <b>₹${total}</b><br/>
-      Mode: ${payload.paymentMode}<br/>
-      Customer: ${payload.customerName || '-'}<br/>
-      Village: ${payload.village || '-'}<br/>
-      Phone: ${payload.phone || '-'}<br/>
-      ------------------------<br/>
-      Thank you!
-    `;
+    document.getElementById('receipt').innerHTML = buildReceiptHtml({
+      billId: data.billId,
+      date: new Date().toLocaleString(),
+      sku: payload.sku,
+      qty: payload.qty,
+      salePrice: payload.salePrice,
+      paymentMode: payload.paymentMode,
+      customerName: payload.customerName,
+      village: payload.village,
+      phone: payload.phone
+    });
     window.print();
   }
 
