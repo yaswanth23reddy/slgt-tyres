@@ -163,11 +163,20 @@
 
     #reader { width: 100%; border-radius: 12px; overflow: hidden; margin-top: 10px; }
 
+    /* Shared receipt styling for BOTH PNG snapshot & 80mm thermal print */
     #snapshot-wrap {
-      position: fixed; left: -9999px; top: 0; width: 320px;
-      background: #ffffff; color: #000000; padding: 14px;
-      font-family: 'Courier New', monospace; font-size: 12px; line-height: 1.38;
+      position: fixed; left: -9999px; top: 0; width: 340px;
+      background: #ffffff; color: #000000; padding: 16px;
+      font-family: 'Courier New', monospace; font-size: 12.5px; line-height: 1.4;
     }
+    #snapshot-wrap .rc-doc, #receipt .rc-doc { font-size: 11px; font-weight: 700; text-align: center; letter-spacing: 1.2px; margin: 0 0 3px; }
+    #snapshot-wrap .rc-title, #receipt .rc-title { font-size: 18px; font-weight: 900; text-align: center; letter-spacing: 0.3px; margin: 0; }
+    #snapshot-wrap .rc-apollo, #receipt .rc-apollo { font-size: 9.5px; text-align: center; text-transform: uppercase; letter-spacing: 0.7px; margin: 3px 0 5px; }
+    #snapshot-wrap .rc-sub, #receipt .rc-sub { font-size: 10.5px; text-align: center; margin: 2px 0; }
+    #snapshot-wrap .rc-line, #receipt .rc-line { border-top: 1px dashed #000; margin: 7px 0; }
+    #snapshot-wrap .rc-row, #receipt .rc-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 3px 0; }
+    #snapshot-wrap .rc-meta, #receipt .rc-meta { margin: 2px 0; }
+    #snapshot-wrap .rc-grand, #receipt .rc-grand { font-size: 15px; font-weight: 900; margin-top: 4px; }
 
     #receipt { display: none; }
     @media print {
@@ -180,13 +189,6 @@
         width: 76mm; font-family: 'Courier New', monospace; font-size: 11.5px;
         line-height: 1.35; color: #000; background: #fff; padding: 2mm;
       }
-      .rc-doc { font-size: 10.5px; font-weight: 700; text-align: center; letter-spacing: 1px; margin: 0 0 2px; }
-      .rc-title { font-size: 17px; font-weight: 900; text-align: center; letter-spacing: 0.3px; margin: 0; }
-      .rc-apollo { font-size: 8.5px; text-align: center; text-transform: uppercase; letter-spacing: 0.7px; margin: 2px 0 4px; }
-      .rc-sub { font-size: 9.5px; text-align: center; margin: 1px 0; }
-      .rc-line { border-top: 1px dashed #000; margin: 5px 0; }
-      .rc-row { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0; }
-      .rc-grand { font-size: 14px; font-weight: 900; margin-top: 3px; }
     }
   </style>
 </head>
@@ -198,7 +200,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6.3 • GST-IN</span>
+      <span class="ver-pill">v6.4 • GST-IN</span>
     </div>
   </div>
 
@@ -261,8 +263,8 @@
 
     <div class="gst-box">
       <label class="gst-toggle">
-        <input type="checkbox" id="autoWaBill" checked />
-        Auto-send bill PNG on WhatsApp (via backend API)
+        <input type="checkbox" id="autoWaBill" />
+        Auto-send bill PNG on WhatsApp (requires backend API)
       </label>
 
       <label class="gst-toggle" style="margin-top:10px;">
@@ -578,9 +580,9 @@
       <p class="rc-sub"><b>GSTIN:</b> ${SHOP_GSTIN}</p>
       <div class="rc-line"></div>
       <div class="rc-row"><span><b>Bill:</b> ${bill.billId}</span><span>${bill.date}</span></div>
-      <div><b>Customer:</b> ${bill.customerName || '-'} (${bill.village || '-'})</div>
-      <div><b>Phone:</b> ${bill.phone || '-'}</div>
-      ${t.gstOn && buyerGstin ? `<div><b>Buyer GSTIN:</b> ${buyerGstin}</div>` : ''}
+      <div class="rc-meta"><b>Customer:</b> ${bill.customerName || '-'} (${bill.village || '-'})</div>
+      <div class="rc-meta"><b>Phone:</b> ${bill.phone || '-'}</div>
+      ${t.gstOn && buyerGstin ? `<div class="rc-meta"><b>Buyer GSTIN:</b> ${buyerGstin}</div>` : ''}
       <div class="rc-line"></div>
       <div class="rc-row"><span><b>Item</b></span><span><b>Amount</b></span></div>
       <div class="rc-row"><span>${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}</span><span>₹${t.taxable.toFixed(2)}</span></div>
@@ -606,15 +608,6 @@
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
     if (!blob) return null;
     return new File([blob], `${billId || 'SLGT-Bill'}.png`, { type: 'image/png' });
-  }
-
-  function fileToBase64(file) {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
   }
 
   function downloadLastPng() {
@@ -659,53 +652,51 @@
     const totals = calcBillTotals(qty, salePrice);
     const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
     const autoWaBill = document.getElementById('autoWaBill').checked;
-
-    const previewMeta = {
-      billId: 'PENDING', date: new Date().toLocaleString(),
-      sku: document.getElementById('billSku').value.trim().toUpperCase(),
-      qty, salePrice, paymentMode: document.getElementById('payMode').value,
-      customerName: document.getElementById('custName').value.trim(),
-      village: document.getElementById('village').value.trim(), phone: cleanPhone
-    };
-
-    const previewHtml = buildReceiptHtml(previewMeta);
-    let pngFile = null;
-    let billPngBase64 = '';
-    try {
-      pngFile = await renderBillPngFile(previewHtml, 'SLGT-Bill');
-      if (pngFile && autoWaBill) billPngBase64 = await fileToBase64(pngFile);
-    } catch (_) {
-      pngFile = null;
-    }
+    const sku = document.getElementById('billSku').value.trim().toUpperCase();
 
     const payload = {
       action: 'sale',
-      sku: previewMeta.sku,
+      sku,
       qty, salePrice,
       gstEnabled: totals.gstOn,
       cgstPct: totals.cgstPct, sgstPct: totals.sgstPct,
       cgstAmt: totals.cgstAmt, sgstAmt: totals.sgstAmt,
       grandTotal: totals.grandTotal,
       buyerGstin: document.getElementById('customerGstin').value.trim().toUpperCase(),
-      paymentMode: previewMeta.paymentMode,
+      paymentMode: document.getElementById('payMode').value,
       phone: cleanPhone,
-      customerName: previewMeta.customerName,
-      village: previewMeta.village,
+      customerName: document.getElementById('custName').value.trim(),
+      village: document.getElementById('village').value.trim(),
       optInMarketing: true,
-      autoSendWhatsApp: autoWaBill,
-      billFilename: `${previewMeta.sku || 'SLGT'}-bill.png`,
-      billPngBase64
+      autoSendWhatsApp: autoWaBill
     };
 
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
     const data = await res.json();
     if (!data.ok) return setStatus('billStatus', data.error, true);
 
-    const billMeta = { ...previewMeta, billId: data.billId };
+    const billMeta = {
+      billId: data.billId,
+      date: new Date().toLocaleString('en-IN'),
+      sku,
+      qty,
+      salePrice,
+      paymentMode: payload.paymentMode,
+      customerName: payload.customerName,
+      village: payload.village,
+      phone: cleanPhone
+    };
+
+    // Build receipt & PNG ONLY AFTER data.billId is returned
     const receiptHtml = buildReceiptHtml(billMeta);
     document.getElementById('receipt').innerHTML = receiptHtml;
     lastShareText = buildReceiptCaption(billMeta, totals);
-    if (pngFile) lastPngFile = new File([pngFile], `${data.billId}.png`, { type: 'image/png' });
+
+    try {
+      lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
+    } catch (_) {
+      lastPngFile = null;
+    }
 
     const canSharePng = Boolean(lastPngFile && navigator.canShare && navigator.canShare({ files: [lastPngFile] }));
     const actionsHtml = [
@@ -715,7 +706,7 @@
 
     const waMsg = data.whatsappSent
       ? ' • Sent on WhatsApp'
-      : (autoWaBill ? ' • Queued/pending backend WhatsApp' : '');
+      : (autoWaBill ? ' • Backend WhatsApp not configured' : '');
 
     setStatus(
       'billStatus',
