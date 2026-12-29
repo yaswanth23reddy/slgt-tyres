@@ -85,7 +85,6 @@
     }
     .action-btn.scan { background: #2c5282; }
 
-    /* One-Click Mic Symbol Buttons */
     .mic-btn {
       width: 54px; height: 48px; border-radius: 12px;
       font-size: 21px; cursor: pointer; flex-shrink: 0;
@@ -108,8 +107,6 @@
       70% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
       100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
     }
-    .mic-hint { font-size: 11.5px; color: var(--muted); margin-top: 4px; min-height: 15px; }
-    .mic-hint.active { color: #b91c1c; font-weight: 700; }
 
     .btn {
       width: 100%; margin-top: 15px; padding: 14px; border: 0; border-radius: 12px;
@@ -141,6 +138,12 @@
     .status.show { display: block; }
     .status.ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid #9bd8b3; }
     .status.err { background: var(--err-bg); color: var(--err-text); border: 1px solid #f5b5b5; }
+    .status-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+    .mini-link {
+      display: inline-block; padding: 6px 11px; border-radius: 8px;
+      background: var(--navy); color: #ffffff; text-decoration: none;
+      font-size: 12px; font-weight: 700; border: 0; cursor: pointer;
+    }
 
     .gst-box {
       margin-top: 14px; padding: 12px 13px; border: 1.5px solid var(--border);
@@ -160,7 +163,6 @@
 
     #reader { width: 100%; border-radius: 12px; overflow: hidden; margin-top: 10px; }
 
-    /* Offscreen snapshot card for PNG bill generation */
     #snapshot-wrap {
       position: fixed; left: -9999px; top: 0; width: 320px;
       background: #ffffff; color: #000000; padding: 14px;
@@ -196,7 +198,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6.1 • GST-IN</span>
+      <span class="ver-pill">v6.3 • GST-IN</span>
     </div>
   </div>
 
@@ -224,24 +226,21 @@
 
     <label>Customer Name</label>
     <div class="row">
-      <input id="custName" placeholder="Tap mic to record name" />
-      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="speakInto('custName', false, 1600)">🎤</button>
+      <input id="custName" placeholder="Tap mic to speak name" />
+      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="speakInstant('custName', false)">🎤</button>
     </div>
-    <div id="hint-custName" class="mic-hint"></div>
 
     <label>Village Name</label>
     <div class="row">
-      <input id="village" placeholder="Tap mic to record village" />
-      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="speakInto('village', false, 2500)">🎤</button>
+      <input id="village" placeholder="Tap mic to speak village" />
+      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="speakInstant('village', false)">🎤</button>
     </div>
-    <div id="hint-village" class="mic-hint"></div>
 
     <label>Phone Number</label>
     <div class="row">
-      <input id="phone" inputmode="numeric" placeholder="Tap mic & say digits slowly" />
-      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="speakInto('phone', true, 2800)">🎤</button>
+      <input id="phone" inputmode="numeric" placeholder="Tap mic to speak phone number" />
+      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="speakPhone('phone', 2500)">🎤</button>
     </div>
-    <div id="hint-phone" class="mic-hint"></div>
 
     <div class="row">
       <div style="flex:1;">
@@ -262,6 +261,11 @@
 
     <div class="gst-box">
       <label class="gst-toggle">
+        <input type="checkbox" id="autoWaBill" checked />
+        Auto-send bill PNG on WhatsApp (via backend API)
+      </label>
+
+      <label class="gst-toggle" style="margin-top:10px;">
         <input type="checkbox" id="gstEnabled" onchange="toggleGstFields()" />
         Include GST Bill (Optional)
       </label>
@@ -375,7 +379,7 @@
   const SHOP_GSTIN = '37BHGPY1734F1Z4';
   const MIC_FIELDS = ['custName', 'village', 'phone'];
   let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
-  let activeRec = null, activeMicInput = null, silenceTimer = null;
+  let activeRec = null, activeMicInput = null, silenceTimer = null, lastPngFile = null, lastShareText = '';
 
   function showTab(id, el) {
     stopActiveMic();
@@ -386,10 +390,10 @@
     if (id === 'rate') loadRates();
   }
 
-  function setStatus(id, msg, isErr = false) {
+  function setStatus(id, msg, isErr = false, actionsHtml = '') {
     const el = document.getElementById(id);
     el.className = 'status show ' + (isErr ? 'err' : 'ok');
-    el.textContent = msg;
+    el.innerHTML = msg + (actionsHtml ? `<div class="status-actions">${actionsHtml}</div>` : '');
   }
 
   function setMicLock(lockedInputId) {
@@ -405,26 +409,47 @@
 
   function stopActiveMic() {
     clearTimeout(silenceTimer);
-    if (activeMicInput) {
-      const hint = document.getElementById('hint-' + activeMicInput);
-      if (hint) { hint.textContent = ''; hint.classList.remove('active'); }
-    }
     if (activeRec) {
-      try { activeRec.stop(); } catch (e) {}
+      try { activeRec.stop(); } catch (_) {}
       activeRec = null;
     }
     activeMicInput = null;
     setMicLock(null);
   }
 
-  function speakInto(inputId, digitsOnly, pauseMs = 2500) {
+  function speakInstant(inputId, digitsOnly) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return alert('Voice recognition not supported in this browser. Use Chrome on Android.');
+    if (!SR) return alert('Voice recognition is not supported in this browser.');
 
     const inputEl = document.getElementById(inputId);
-    const hint = document.getElementById('hint-' + inputId);
+    stopActiveMic();
+    inputEl.value = '';
 
-    // One-click retry: always stops any prior session and clears for fresh speech
+    const rec = new SR();
+    rec.lang = document.getElementById('voiceLang').value;
+    rec.continuous = false;
+    rec.interimResults = false;
+
+    activeRec = rec;
+    activeMicInput = inputId;
+    setMicLock(inputId);
+
+    rec.onresult = (e) => {
+      let text = (e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '').trim();
+      if (digitsOnly) text = text.replace(/\D/g, '');
+      inputEl.value = text;
+    };
+    rec.onerror = () => stopActiveMic();
+    rec.onend = () => stopActiveMic();
+
+    try { rec.start(); } catch (_) { stopActiveMic(); }
+  }
+
+  function speakPhone(inputId, pauseMs = 2500) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return alert('Voice recognition is not supported in this browser.');
+
+    const inputEl = document.getElementById(inputId);
     stopActiveMic();
     inputEl.value = '';
 
@@ -437,36 +462,23 @@
     activeMicInput = inputId;
     setMicLock(inputId);
 
-    hint.textContent = digitsOnly
-      ? 'Listening slowly... tap mic again to redo'
-      : 'Listening... pause to finish, tap mic to redo';
-    hint.classList.add('active');
-
-    const resetSilenceTimer = () => {
+    const resetTimer = () => {
       clearTimeout(silenceTimer);
       silenceTimer = setTimeout(() => stopActiveMic(), pauseMs);
     };
 
     rec.onresult = (e) => {
-      let finalText = '', interimText = '';
+      let combined = '';
       for (let i = 0; i < e.results.length; i++) {
-        const piece = e.results[i][0].transcript;
-        if (e.results[i].isFinal) finalText += piece + ' ';
-        else interimText += piece;
+        combined += e.results[i][0].transcript + ' ';
       }
-      let combined = (finalText + interimText).trim();
-      if (digitsOnly) combined = combined.replace(/\D/g, '');
-      inputEl.value = combined;
-      resetSilenceTimer();
+      inputEl.value = combined.replace(/\D/g, '');
+      resetTimer();
     };
-
-    rec.onerror = () => {
-      hint.textContent = 'Mic error — tap mic to try again';
-      stopActiveMic();
-    };
+    rec.onerror = () => stopActiveMic();
     rec.onend = () => { if (activeMicInput === inputId) stopActiveMic(); };
 
-    try { rec.start(); resetSilenceTimer(); } catch (err) { stopActiveMic(); }
+    try { rec.start(); resetTimer(); } catch (_) { stopActiveMic(); }
   }
 
   function toggleScan(target) {
@@ -534,27 +546,19 @@
     return digits;
   }
 
-  function buildWhatsAppText(bill, totals) {
+  function buildReceiptCaption(bill, totals) {
     const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
     const docTitle = totals.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
     return [
-      `*${docTitle}*`,
-      '*SRI LAKSHMI GANAPATHI TYRES*',
-      'Authorized Apollo Tyres Dealer',
-      'Prop: N. Yaswanth Kumar Reddy',
-      'Bypass road, near Bharath gas company, Mylavaram 521230, NTR dist',
-      'Ph: 9985223245, 8499827355',
-      `GSTIN: ${SHOP_GSTIN}`,
-      '------------------------',
+      `${docTitle} - SRI LAKSHMI GANAPATHI TYRES`,
       `Bill: ${bill.billId} | ${bill.date}`,
       `Customer: ${bill.customerName || '-'} (${bill.village || '-'})`,
+      bill.phone ? `Phone: ${bill.phone}` : '',
       totals.gstOn && buyerGstin ? `Buyer GSTIN: ${buyerGstin}` : '',
       `Item: ${bill.sku} x ${bill.qty} @ ₹${bill.salePrice}`,
-      totals.gstOn ? `CGST (${totals.cgstPct}%): ₹${totals.cgstAmt.toFixed(2)}` : '',
-      totals.gstOn ? `SGST (${totals.sgstPct}%): ₹${totals.sgstAmt.toFixed(2)}` : '',
-      `*TOTAL (${bill.paymentMode}): ₹${totals.grandTotal.toFixed(2)}*`,
-      '------------------------',
-      'Terms and conditions apply for all purchases. Thank you!'
+      totals.gstOn ? `CGST (${totals.cgstPct}%): ₹${totals.cgstAmt.toFixed(2)} | SGST (${totals.sgstPct}%): ₹${totals.sgstAmt.toFixed(2)}` : '',
+      `Total (${bill.paymentMode}): ₹${totals.grandTotal.toFixed(2)}`,
+      'Terms and conditions apply for all purchases. Thank you for visiting.'
     ].filter(Boolean).join('\n');
   }
 
@@ -568,8 +572,8 @@
       <p class="rc-title">SRI LAKSHMI GANAPATHI TYRES</p>
       <p class="rc-apollo">Authorized Apollo Tyres Dealer</p>
       <p class="rc-sub">Prop: N. Yaswanth Kumar Reddy</p>
-      <p class="rc-sub">Bypass road, near Bharath gas company,</p>
-      <p class="rc-sub">Mylavaram, 521230, NTR district</p>
+      <p class="rc-sub">Bypass Road, Near Bharath Gas Company,</p>
+      <p class="rc-sub">Mylavaram, 521230, NTR District</p>
       <p class="rc-sub"><b>Ph:</b> 9985223245, 8499827355</p>
       <p class="rc-sub"><b>GSTIN:</b> ${SHOP_GSTIN}</p>
       <div class="rc-line"></div>
@@ -589,7 +593,7 @@
       <div class="rc-line"></div>
       <div class="rc-row rc-grand"><span>TOTAL (${bill.paymentMode})</span><span>₹${t.grandTotal.toFixed(2)}</span></div>
       <div class="rc-line"></div>
-      <p class="rc-sub">Terms and conditions apply for all purchases</p>
+      <p class="rc-sub">Terms and conditions apply for all purchases.</p>
       <p class="rc-sub">Thank you! Visit again.</p>
     `;
   }
@@ -604,15 +608,36 @@
     return new File([blob], `${billId || 'SLGT-Bill'}.png`, { type: 'image/png' });
   }
 
-  function triggerPngDownload(file) {
-    const url = URL.createObjectURL(file);
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function downloadLastPng() {
+    if (!lastPngFile) return;
+    const url = URL.createObjectURL(lastPngFile);
     const a = document.createElement('a');
     a.href = url;
-    a.download = file.name;
+    a.download = lastPngFile.name;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function shareLastPng() {
+    if (!lastPngFile || !navigator.canShare || !navigator.canShare({ files: [lastPngFile] })) {
+      return downloadLastPng();
+    }
+    try {
+      await navigator.share({ title: lastPngFile.name, text: lastShareText, files: [lastPngFile] });
+    } catch (_) {
+      downloadLastPng();
+    }
   }
 
   async function loadSku() {
@@ -632,72 +657,74 @@
     const qty = Number(document.getElementById('qty').value) || 1;
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
     const totals = calcBillTotals(qty, salePrice);
-    const cleanPhone = document.getElementById('phone').value.replace(/\D/g, '');
+    const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
+    const autoWaBill = document.getElementById('autoWaBill').checked;
+
+    const previewMeta = {
+      billId: 'PENDING', date: new Date().toLocaleString(),
+      sku: document.getElementById('billSku').value.trim().toUpperCase(),
+      qty, salePrice, paymentMode: document.getElementById('payMode').value,
+      customerName: document.getElementById('custName').value.trim(),
+      village: document.getElementById('village').value.trim(), phone: cleanPhone
+    };
+
+    const previewHtml = buildReceiptHtml(previewMeta);
+    let pngFile = null;
+    let billPngBase64 = '';
+    try {
+      pngFile = await renderBillPngFile(previewHtml, 'SLGT-Bill');
+      if (pngFile && autoWaBill) billPngBase64 = await fileToBase64(pngFile);
+    } catch (_) {
+      pngFile = null;
+    }
 
     const payload = {
       action: 'sale',
-      sku: document.getElementById('billSku').value.trim().toUpperCase(),
+      sku: previewMeta.sku,
       qty, salePrice,
       gstEnabled: totals.gstOn,
       cgstPct: totals.cgstPct, sgstPct: totals.sgstPct,
       cgstAmt: totals.cgstAmt, sgstAmt: totals.sgstAmt,
       grandTotal: totals.grandTotal,
       buyerGstin: document.getElementById('customerGstin').value.trim().toUpperCase(),
-      paymentMode: document.getElementById('payMode').value,
+      paymentMode: previewMeta.paymentMode,
       phone: cleanPhone,
-      customerName: document.getElementById('custName').value.trim(),
-      village: document.getElementById('village').value.trim()
+      customerName: previewMeta.customerName,
+      village: previewMeta.village,
+      optInMarketing: true,
+      autoSendWhatsApp: autoWaBill,
+      billFilename: `${previewMeta.sku || 'SLGT'}-bill.png`,
+      billPngBase64
     };
 
     const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
     const data = await res.json();
     if (!data.ok) return setStatus('billStatus', data.error, true);
 
-    const billMeta = {
-      billId: data.billId, date: new Date().toLocaleString(),
-      sku: payload.sku, qty: payload.qty, salePrice: payload.salePrice,
-      paymentMode: payload.paymentMode, customerName: payload.customerName,
-      village: payload.village, phone: payload.phone
-    };
-
+    const billMeta = { ...previewMeta, billId: data.billId };
     const receiptHtml = buildReceiptHtml(billMeta);
     document.getElementById('receipt').innerHTML = receiptHtml;
+    lastShareText = buildReceiptCaption(billMeta, totals);
+    if (pngFile) lastPngFile = new File([pngFile], `${data.billId}.png`, { type: 'image/png' });
 
-    // 1) Render PNG before print dialog consumes gesture/focus
-    let pngFile = null;
-    try {
-      pngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
-    } catch (_) {
-      pngFile = null;
-    }
+    const canSharePng = Boolean(lastPngFile && navigator.canShare && navigator.canShare({ files: [lastPngFile] }));
+    const actionsHtml = [
+      lastPngFile ? '<button type="button" class="mini-link" onclick="downloadLastPng()">Download PNG</button>' : '',
+      canSharePng ? '<button type="button" class="mini-link" onclick="shareLastPng()">Share PNG</button>' : ''
+    ].filter(Boolean).join('');
 
-    // 2) Open 80mm thermal print
+    const waMsg = data.whatsappSent
+      ? ' • Sent on WhatsApp'
+      : (autoWaBill ? ' • Queued/pending backend WhatsApp' : '');
+
+    setStatus(
+      'billStatus',
+      `Saved ${data.billId} • Total ₹${totals.grandTotal.toFixed(2)}${waMsg}`,
+      false,
+      actionsHtml
+    );
+
     window.print();
-
-    // 3) Share PNG if supported; otherwise download PNG + open WhatsApp text
-    const waPhone = formatWhatsAppPhone(cleanPhone);
-    const text = buildWhatsAppText(billMeta, totals);
-
-    if (pngFile && navigator.canShare && navigator.canShare({ files: [pngFile] })) {
-      try {
-        await navigator.share({
-          title: `Bill ${billMeta.billId} - SRI LAKSHMI GANAPATHI TYRES`,
-          text,
-          files: [pngFile]
-        });
-        setStatus('billStatus', `Saved ${data.billId} • Printed & shared PNG`);
-        return;
-      } catch (_) {
-        triggerPngDownload(pngFile);
-      }
-    } else if (pngFile) {
-      triggerPngDownload(pngFile);
-    }
-
-    if (waPhone) {
-      window.open(`https://wa.me/${waPhone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
-    }
-    setStatus('billStatus', `Saved ${data.billId} • Printed${pngFile ? ' & PNG downloaded' : ''}`);
   }
 
   function setRateCat(cat, el) {
