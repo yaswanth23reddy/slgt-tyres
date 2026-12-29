@@ -224,7 +224,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v6.9 • OPT WA</span>
+      <span class="ver-pill">v7.0 • SERIAL</span>
     </div>
   </div>
 
@@ -254,6 +254,10 @@
         <input id="salePrice" type="number" min="1" placeholder="24500" oninput="updateGstPreview()" />
       </div>
     </div>
+
+    <label>DOT / Serial No. (Recommended for Lorry tyres; comma-separate if Qty &gt; 1)</label>
+    <input id="dotSerial" placeholder="e.g. DOT 7A2B 2426 or S101, S102" />
+
     <button type="button" class="action-btn add" onclick="addCurrentSkuToCart()">+ Add Tyre Type to Invoice</button>
 
     <div class="cart-box">
@@ -417,7 +421,7 @@
 <div id="receipt"></div>
 
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbz8S7eW1MQzZGtGxSyJCIrzRcM2Kl2uNRhy2OHYFj7u-iE5jhVLdv2LHXryJZ1ZUHNr/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwuY950e-elmBZTjKYOV0ikTKLqXLpNg757RFJS6XQ0--195kt5bYv7mtS6P1iMD5h7/exec';
   const SHOP_GSTIN = '37BHGPY1734F1Z4';
   const MIC_FIELDS = ['custName', 'village', 'phone'];
   let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
@@ -545,23 +549,26 @@
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Number(document.getElementById('qty').value) || 1;
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
+    const dotSerial = document.getElementById('dotSerial').value.trim().toUpperCase();
     if (!sku || salePrice <= 0) return [];
-    return [{ sku, qty, salePrice, label: lastSkuInfo ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku }];
+    return [{ sku, qty, salePrice, dotSerial, label: lastSkuInfo ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku }];
   }
 
   function addCurrentSkuToCart() {
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Number(document.getElementById('qty').value) || 1;
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
+    const dotSerial = document.getElementById('dotSerial').value.trim().toUpperCase();
     if (!sku || salePrice <= 0) {
       return setStatus('billStatus', 'Enter valid SKU and Sale Price before adding.', true);
     }
 
     const label = lastSkuInfo && lastSkuInfo.sku === sku ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku;
-    billItems.push({ sku, qty, salePrice, label });
+    billItems.push({ sku, qty, salePrice, dotSerial, label });
     document.getElementById('billSku').value = '';
     document.getElementById('qty').value = 1;
     document.getElementById('salePrice').value = '';
+    document.getElementById('dotSerial').value = '';
     lastSkuInfo = null;
     document.getElementById('billTitle').textContent = 'Added to invoice — scan/enter next tyre category or save';
     renderCart();
@@ -585,7 +592,10 @@
     } else {
       el.innerHTML = billItems.map((it, i) => `
         <div class="cart-row">
-          <div><b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span></div>
+          <div>
+            <b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span>
+            ${it.dotSerial ? `<div style="font-size:11.5px;color:var(--navy);">Serial: ${it.dotSerial}</div>` : ''}
+          </div>
           <div><b>₹${(it.qty * it.salePrice).toFixed(2)}</b> <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button></div>
         </div>
       `).join('');
@@ -669,7 +679,7 @@
   function buildReceiptCaption(bill, items, totals) {
     const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
     const docTitle = totals.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
-    const itemLines = items.map(it => `${it.sku} x ${it.qty} @ ₹${it.salePrice}`).join(', ');
+    const itemLines = items.map(it => `${it.sku} x ${it.qty} @ ₹${it.salePrice}${it.dotSerial ? ` [SN:${it.dotSerial}]` : ''}`).join(', ');
     return [
       `${docTitle} - SRI LAKSHMI GANAPATHI TYRES`,
       `Bill: ${bill.billId} | ${bill.date}`,
@@ -692,6 +702,7 @@
         <span>${it.sku} x ${it.qty} @ ₹${it.salePrice}</span>
         <span>₹${(it.qty * it.salePrice).toFixed(2)}</span>
       </div>
+      ${it.dotSerial ? `<div class="rc-meta" style="font-size:10px;">Serial: ${it.dotSerial}</div>` : ''}
     `).join('');
 
     return `
@@ -931,7 +942,7 @@
   }
 
   function addFromRate(sku, label, qty, salePrice) {
-    billItems.push({ sku, qty, salePrice, label });
+    billItems.push({ sku, qty, salePrice, dotSerial: '', label });
     renderCart();
     showTab('bill', document.querySelector('.tabs .tab'));
   }
