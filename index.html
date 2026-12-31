@@ -224,7 +224,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v7.1 • SERIAL</span>
+      <span class="ver-pill">v7.2 • SERIAL</span>
     </div>
   </div>
 
@@ -277,19 +277,19 @@
     <label>Customer Name</label>
     <div class="row">
       <input id="custName" placeholder="Tap mic to speak name" />
-      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="speakInstant('custName', false)">🎤</button>
+      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="toggleFieldMic('custName', 'text')">🎤</button>
     </div>
 
     <label>Village Name</label>
     <div class="row">
       <input id="village" placeholder="Tap mic to speak village" />
-      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="speakInstant('village', false)">🎤</button>
+      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="toggleFieldMic('village', 'text')">🎤</button>
     </div>
 
     <label>Phone Number (Optional unless WhatsApp send is checked)</label>
     <div class="row">
       <input id="phone" inputmode="numeric" placeholder="Tap mic to speak phone number" />
-      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="speakPhone('phone', 2500)">🎤</button>
+      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="toggleFieldMic('phone', 'phone')">🎤</button>
     </div>
 
     <label>Payment Mode</label>
@@ -424,9 +424,141 @@
   const API_URL = 'https://script.google.com/macros/s/AKfycbwuY950e-elmBZTjKYOV0ikTKLqXLpNg757RFJS6XQ0--195kt5bYv7mtS6P1iMD5h7/exec';
   const SHOP_GSTIN = '37BHGPY1734F1Z4';
   const MIC_FIELDS = ['custName', 'village', 'phone'];
+
   let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
-  let activeRec = null, activeMicInput = null, silenceTimer = null, lastPngFile = null, lastShareText = '';
+  let lastPngFile = null, lastShareText = '';
   let billItems = [];
+
+  // Deterministic Mic Controller (prevents duplicate/overlapping sessions)
+  const micState = {
+    rec: null,
+    activeKey: null,
+    activeBtn: null,
+    timer: null,
+    finalized: false
+  };
+
+  function allMicButtons() {
+    return Array.from(document.querySelectorAll('.mic-btn'));
+  }
+
+  function syncMicUi(activeKey, activeBtn) {
+    allMicButtons().forEach(btn => {
+      const isActive = Boolean(activeBtn && btn === activeBtn);
+      btn.classList.toggle('listening', isActive);
+      btn.textContent = isActive ? '⏹' : '🎤';
+      btn.disabled = Boolean(activeKey) && !isActive;
+    });
+  }
+
+  function stopActiveMic() {
+    clearTimeout(micState.timer);
+    micState.timer = null;
+    const rec = micState.rec;
+    micState.rec = null;
+    micState.activeKey = null;
+    micState.activeBtn = null;
+    micState.finalized = true;
+    if (rec) {
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try { rec.abort(); } catch (_) {
+        try { rec.stop(); } catch (__) {}
+      }
+    }
+    syncMicUi(null, null);
+  }
+
+  function normalizeSerialSpeech(raw) {
+    return String(raw || '')
+      .toUpperCase()
+      .replace(/\bDASH\b|\bHYPHEN\b/g, '-')
+      .replace(/[^A-Z0-9\s-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function startSpeech(key, btn, mode, onApply) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return alert('Voice recognition is not supported in this browser.');
+
+    const wasSame = micState.activeKey === key && micState.activeBtn === btn;
+    stopActiveMic();
+    if (wasSame) return; // Tap mic again to stop cleanly
+
+    const rec = new SR();
+    rec.lang = document.getElementById('voiceLang').value || 'en-IN';
+    rec.continuous = mode === 'phone';
+    rec.interimResults = mode === 'phone';
+    rec.maxAlternatives = 1;
+
+    micState.rec = rec;
+    micState.activeKey = key;
+    micState.activeBtn = btn;
+    micState.finalized = false;
+    syncMicUi(key, btn);
+
+    const resetTimer = () => {
+      clearTimeout(micState.timer);
+      if (mode === 'phone') {
+        micState.timer = setTimeout(() => stopActiveMic(), 2400);
+      }
+    };
+
+    rec.onresult = (event) => {
+      if (micState.finalized) return;
+      let transcript = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const alt = event.results[i][0];
+        if (alt && alt.transcript) transcript += alt.transcript + ' ';
+      }
+      const clean = transcript.trim();
+      if (clean) onApply(clean);
+      if (mode === 'phone') {
+        resetTimer();
+      } else {
+        micState.finalized = true;
+        stopActiveMic();
+      }
+    };
+
+    rec.onerror = () => stopActiveMic();
+    rec.onend = () => {
+      if (micState.activeKey === key) stopActiveMic();
+    };
+
+    try {
+      rec.start();
+      resetTimer();
+    } catch (_) {
+      stopActiveMic();
+    }
+  }
+
+  function toggleFieldMic(inputId, mode) {
+    const input = document.getElementById(inputId);
+    const btn = document.getElementById('mic-' + inputId);
+    if (!input || !btn) return;
+    startSpeech('field:' + inputId, btn, mode, (text) => {
+      if (mode === 'phone') {
+        const digits = text.replace(/\D/g, '');
+        if (digits) input.value = digits;
+      } else {
+        input.value = text;
+      }
+    });
+  }
+
+  function speakSerialSlot(btn, index) {
+    const row = btn.closest('.row');
+    const input = row ? row.querySelector('.serial-inp') : null;
+    if (!input) return;
+    startSpeech('serial:' + index, btn, 'serial', (text) => {
+      const normalized = normalizeSerialSpeech(text);
+      if (normalized) input.value = normalized;
+    });
+  }
 
   function showTab(id, el) {
     stopActiveMic();
@@ -441,106 +573,6 @@
     const el = document.getElementById(id);
     el.className = 'status show ' + (isErr ? 'err' : 'ok');
     el.innerHTML = msg + (actionsHtml ? `<div class="status-actions">${actionsHtml}</div>` : '');
-  }
-
-  function setMicLock(lockedInputId) {
-    MIC_FIELDS.forEach(id => {
-      const btn = document.getElementById('mic-' + id);
-      if (!btn) return;
-      const isCurrent = lockedInputId === id;
-      btn.classList.toggle('listening', isCurrent);
-      btn.textContent = '🎤';
-      btn.disabled = Boolean(lockedInputId) && !isCurrent;
-    });
-  }
-
-  function stopActiveMic() {
-    clearTimeout(silenceTimer);
-    if (activeRec) {
-      try { activeRec.stop(); } catch (_) {}
-      activeRec = null;
-    }
-    activeMicInput = null;
-    setMicLock(null);
-  }
-
-  function speakInstant(inputId, digitsOnly) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return alert('Voice recognition is not supported in this browser.');
-
-    const inputEl = document.getElementById(inputId);
-    stopActiveMic();
-    inputEl.value = '';
-
-    const rec = new SR();
-    rec.lang = document.getElementById('voiceLang').value;
-    rec.continuous = false;
-    rec.interimResults = false;
-
-    activeRec = rec;
-    activeMicInput = inputId;
-    setMicLock(inputId);
-
-    rec.onresult = (e) => {
-      let text = (e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '').trim();
-      if (digitsOnly) text = text.replace(/\D/g, '');
-      inputEl.value = text;
-    };
-    rec.onerror = () => stopActiveMic();
-    rec.onend = () => stopActiveMic();
-
-    try { rec.start(); } catch (_) { stopActiveMic(); }
-  }
-
-  function speakPhone(inputId, pauseMs = 2500) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return alert('Voice recognition is not supported in this browser.');
-
-    const inputEl = document.getElementById(inputId);
-    stopActiveMic();
-    inputEl.value = '';
-
-    const rec = new SR();
-    rec.lang = document.getElementById('voiceLang').value;
-    rec.continuous = true;
-    rec.interimResults = true;
-
-    activeRec = rec;
-    activeMicInput = inputId;
-    setMicLock(inputId);
-
-    const resetTimer = () => {
-      clearTimeout(silenceTimer);
-      silenceTimer = setTimeout(() => stopActiveMic(), pauseMs);
-    };
-
-    rec.onresult = (e) => {
-      let combined = '';
-      for (let i = 0; i < e.results.length; i++) {
-        combined += e.results[i][0].transcript + ' ';
-      }
-      inputEl.value = combined.replace(/\D/g, '');
-      resetTimer();
-    };
-    rec.onerror = () => stopActiveMic();
-    rec.onend = () => { if (activeMicInput === inputId) stopActiveMic(); };
-
-    try { rec.start(); resetTimer(); } catch (_) { stopActiveMic(); }
-  }
-
-  function speakSerialSlot(btn) {
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) return alert('Voice recognition is not supported in this browser.');
-    const input = btn.closest('.row').querySelector('.serial-inp');
-    const rec = new SR();
-    rec.lang = document.getElementById('voiceLang').value;
-    rec.continuous = false;
-    rec.interimResults = false;
-    rec.onresult = (e) => {
-      const txt = (e.results[0] && e.results[0][0] ? e.results[0][0].transcript : '').toUpperCase().trim();
-      input.value = txt.replace(/[^A-Z0-9\s-]/g, '').trim();
-    };
-    rec.start();
   }
 
   function syncSerialSlots() {
@@ -560,11 +592,15 @@
       const mic = document.createElement('button');
       mic.type = 'button';
       mic.className = 'mic-btn mic-phone';
+      mic.setAttribute('aria-label', `Serial ${i + 1} Mic`);
       mic.textContent = '🎤';
-      mic.onclick = () => speakSerialSlot(mic);
+      mic.onclick = () => speakSerialSlot(mic, i);
       row.appendChild(inp);
       row.appendChild(mic);
       wrap.appendChild(row);
+    }
+    if (micState.activeKey && micState.activeKey.startsWith('serial:')) {
+      stopActiveMic();
     }
   }
 
@@ -576,6 +612,7 @@
   }
 
   function toggleScan(target) {
+    stopActiveMic();
     scanTarget = target;
     const readerEl = document.getElementById('reader');
     if (scanner) {
@@ -592,9 +629,9 @@
   }
 
   function getEffectiveItems() {
-    if (billItems.length) return billItems.slice();
+    if (billItems.length) return billItems.map(it => ({ ...it }));
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
-    const qty = Number(document.getElementById('qty').value) || 1;
+    const qty = Math.max(1, Number(document.getElementById('qty').value) || 1);
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
     const dotSerial = readSerialInputValue();
     if (!sku || salePrice <= 0) return [];
@@ -603,7 +640,7 @@
 
   function addCurrentSkuToCart() {
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
-    const qty = Number(document.getElementById('qty').value) || 1;
+    const qty = Math.max(1, Number(document.getElementById('qty').value) || 1);
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
     const dotSerial = readSerialInputValue();
     if (!sku || salePrice <= 0) {
@@ -641,7 +678,7 @@
         <div class="cart-row">
           <div>
             <b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span>
-            ${it.dotSerial ? `<div style="font-size:11.5px;color:var(--navy);">Serial: ${it.dotSerial}</div>` : ''}
+            <div style="font-size:11.5px;color:var(--navy);">Serial: ${it.dotSerial || 'Not recorded'}</div>
           </div>
           <div><b>₹${(it.qty * it.salePrice).toFixed(2)}</b> <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button></div>
         </div>
@@ -726,7 +763,7 @@
   function buildReceiptCaption(bill, items, totals) {
     const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
     const docTitle = totals.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
-    const itemLines = items.map(it => `${it.sku} x ${it.qty} @ ₹${it.salePrice}${it.dotSerial ? ` [SN:${it.dotSerial}]` : ''}`).join(', ');
+    const itemLines = items.map(it => `${it.sku} x ${it.qty} @ ₹${it.salePrice} [Serial: ${it.dotSerial || 'Not recorded'}]`).join(', ');
     return [
       `${docTitle} - SRI LAKSHMI GANAPATHI TYRES`,
       `Bill: ${bill.billId} | ${bill.date}`,
@@ -744,13 +781,16 @@
     const t = calcMultiTotals(items);
     const buyerGstin = document.getElementById('customerGstin').value.trim().toUpperCase();
     const docTitle = t.gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY';
-    const rowsHtml = items.map(it => `
-      <div class="rc-row">
-        <span>${it.sku} x ${it.qty} @ ₹${it.salePrice}</span>
-        <span>₹${(it.qty * it.salePrice).toFixed(2)}</span>
-      </div>
-      ${it.dotSerial ? `<div class="rc-meta" style="font-size:10px;">Serial: ${it.dotSerial}</div>` : ''}
-    `).join('');
+    const rowsHtml = items.map(it => {
+      const serialText = it.dotSerial ? it.dotSerial : 'Not recorded';
+      return `
+        <div class="rc-row">
+          <span>${it.sku} x ${it.qty} @ ₹${it.salePrice}</span>
+          <span>₹${(it.qty * it.salePrice).toFixed(2)}</span>
+        </div>
+        <div class="rc-meta" style="font-size:10.5px;"><b>Serial:</b> ${serialText}</div>
+      `;
+    }).join('');
 
     return `
       <p class="rc-doc">${docTitle}</p>
@@ -781,6 +821,33 @@
       <p class="rc-sub">Sidewall serials recorded for warranty &amp; shop purchase proof.</p>
       <p class="rc-sub">Thank you! Visit again.</p>
     `;
+  }
+
+  function mergeSavedSerialsIntoItems(items, savedSerials) {
+    if (!Array.isArray(savedSerials) || !savedSerials.length) return items;
+    const cleanSaved = savedSerials.map(s => String(s || '').trim().toUpperCase()).filter(Boolean);
+    if (!cleanSaved.length) return items;
+
+    let cursor = 0;
+    return items.map(it => {
+      const qty = Math.max(1, Number(it.qty) || 1);
+      const entered = parseSerialTokens(it.dotSerial);
+      if (entered.length > 1 && entered.length === qty && cursor + qty <= cleanSaved.length) {
+        const slice = cleanSaved.slice(cursor, cursor + qty);
+        cursor += qty;
+        return { ...it, dotSerial: slice.join(', ') };
+      }
+      const nextVal = cleanSaved[cursor] || it.dotSerial || '';
+      cursor += 1;
+      return { ...it, dotSerial: nextVal };
+    });
+  }
+
+  function parseSerialTokens(raw) {
+    return String(raw || '')
+      .split(/[,\n;|]+/)
+      .map(s => s.trim().toUpperCase())
+      .filter(Boolean);
   }
 
   async function renderBillPngFile(receiptHtml, billId) {
@@ -907,15 +974,16 @@
       const data = await parseJsonSafe(res);
       if (!data.ok) return setStatus('billStatus', data.error, true);
 
+      const receiptItems = mergeSavedSerialsIntoItems(items, data.savedSerials);
       const billMeta = {
         billId: data.billId,
         date: new Date().toLocaleString('en-IN'),
         paymentMode, customerName, village, phone: cleanPhone
       };
 
-      const receiptHtml = buildReceiptHtml(billMeta, items);
+      const receiptHtml = buildReceiptHtml(billMeta, receiptItems);
       document.getElementById('receipt').innerHTML = receiptHtml;
-      lastShareText = buildReceiptCaption(billMeta, items, totals);
+      lastShareText = buildReceiptCaption(billMeta, receiptItems, totals);
 
       try {
         lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
@@ -930,20 +998,22 @@
         canSharePng ? '<button type="button" class="mini-link" onclick="shareLastPng()">Share PNG</button>' : ''
       ].filter(Boolean).join('');
 
+      const savedList = Array.isArray(data.savedSerials) ? data.savedSerials.filter(Boolean) : [];
+      const serialStatus = savedList.length ? ` • Serials: ${savedList.join(', ')}` : ' • Serials: Not recorded';
       const waMsg = sendWa
         ? (data.whatsappSent ? ' • Sent on WhatsApp' : ` • WA pending (${data.waDebug || 'check template/payment'})`)
         : '';
 
       setStatus(
         'billStatus',
-        `Saved ${data.billId} (${items.length} row(s)) • Total ₹${totals.grandTotal.toFixed(2)}${waMsg}`,
+        `Saved ${data.billId} (${items.length} row(s)) • Total ₹${totals.grandTotal.toFixed(2)}${serialStatus}${waMsg}`,
         false,
         actionsHtml
       );
 
       clearCart();
       if (autoPrint) {
-        setTimeout(() => window.print(), 120);
+        setTimeout(() => window.print(), 140);
       }
     } catch (err) {
       setStatus('billStatus', err.message, true);
