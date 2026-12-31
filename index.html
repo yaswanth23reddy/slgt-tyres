@@ -93,7 +93,7 @@
       border: 1.5px solid transparent;
       transition: transform 0.12s ease, box-shadow 0.16s ease, opacity 0.16s ease;
     }
-    .mic-btn:active:not(:disabled) { transform: scale(0.95); }
+    .mic-btn:active { transform: scale(0.95); }
     .mic-name { background: #edf3fb; color: var(--navy); border-color: #bfd1e8; }
     .mic-village { background: #e8f5ee; color: #154e37; border-color: #aad5c0; }
     .mic-phone { background: #f4effb; color: #47256b; border-color: #d2bce9; }
@@ -102,7 +102,6 @@
       color: #ffffff !important; border-color: #fca5a5 !important;
       animation: micPulse 1.1s infinite;
     }
-    .mic-btn:disabled:not(.listening) { opacity: 0.42; cursor: not-allowed; }
     @keyframes micPulse {
       0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.42); }
       70% { box-shadow: 0 0 0 9px rgba(220, 38, 38, 0); }
@@ -236,7 +235,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v7.4 • CLEAN</span>
+      <span class="ver-pill">v7.5 • CLEAN</span>
     </div>
   </div>
 
@@ -285,20 +284,20 @@
 
     <label>Customer Name</label>
     <div class="row">
-      <input id="custName" placeholder="Type or tap mic (auto-stops quickly)" />
+      <input id="custName" placeholder="Tap mic &amp; speak name" />
       <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="toggleFieldMic('custName', 'name')">🎤</button>
     </div>
-    <div class="mic-hint">Quick capture: speaks 1–2 words and stops automatically (tap ⏹ anytime).</div>
+    <div class="mic-hint">One-tap voice: speaks name and fills automatically after a brief pause.</div>
 
     <label>Village Name</label>
     <div class="row">
-      <input id="village" placeholder="Type or tap mic (e.g. Mylavaram)" />
+      <input id="village" placeholder="Tap mic &amp; speak village" />
       <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="toggleFieldMic('village', 'village')">🎤</button>
     </div>
 
-    <label>Phone Number (Saved with 91 prefix for WhatsApp)</label>
+    <label>Phone Number (10 digits; 91 added only on WhatsApp send)</label>
     <div class="row">
-      <input id="phone" inputmode="numeric" placeholder="9876543210 or 919876543210" onblur="normalizePhoneInput()" />
+      <input id="phone" inputmode="numeric" placeholder="9876543210" onblur="normalizePhoneInput()" />
       <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="toggleFieldMic('phone', 'phone')">🎤</button>
     </div>
 
@@ -441,25 +440,59 @@
   let billItems = [];
   let pendingForceSaveItems = null;
 
-  const micState = { rec: null, activeKey: null, activeBtn: null, timer: null, finalized: false };
+  const micState = {
+    rec: null,
+    activeKey: null,
+    activeBtn: null,
+    onApply: null,
+    hardTimer: null,
+    silenceTimer: null,
+    latestText: '',
+    applied: false
+  };
 
   function allMicButtons() { return Array.from(document.querySelectorAll('.mic-btn')); }
+
   function syncMicUi(activeKey, activeBtn) {
     allMicButtons().forEach(btn => {
       const isActive = Boolean(activeBtn && btn === activeBtn);
       btn.classList.toggle('listening', isActive);
-      btn.textContent = isActive ? '⏹' : '🎤';
-      btn.disabled = Boolean(activeKey) && !isActive;
+      btn.textContent = '🎤';
+      btn.disabled = false;
     });
   }
-  function stopActiveMic() {
-    clearTimeout(micState.timer);
-    micState.timer = null;
+
+  function commitMicText(onApply) {
+    if (micState.applied) return;
+    const text = String(micState.latestText || '').trim();
+    if (!text) return;
+    micState.applied = true;
+    onApply(text);
+  }
+
+  function stopActiveMic(shouldCommit = true, onApply = null) {
+    clearTimeout(micState.hardTimer);
+    clearTimeout(micState.silenceTimer);
+    micState.hardTimer = null;
+    micState.silenceTimer = null;
+
     const rec = micState.rec;
-    micState.rec = null; micState.activeKey = null; micState.activeBtn = null; micState.finalized = true;
+    const applyFn = onApply || micState.onApply;
+    if (shouldCommit && applyFn) commitMicText(applyFn);
+
+    micState.rec = null;
+    micState.activeKey = null;
+    micState.activeBtn = null;
+    micState.onApply = null;
+    micState.latestText = '';
+
     if (rec) {
-      rec.onresult = null; rec.onerror = null; rec.onend = null;
-      try { rec.abort(); } catch (_) { try { rec.stop(); } catch (__) {} }
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try { rec.stop(); } catch (_) {
+        try { rec.abort(); } catch (__) {}
+      }
     }
     syncMicUi(null, null);
   }
@@ -470,7 +503,6 @@
       .replace(/\s+/g, ' ')
       .trim();
     if (!stripped) return '';
-    // Title-case ASCII words while preserving Telugu/Indic script as-is
     if (/^[A-Za-z\s.'-]+$/.test(stripped)) {
       return stripped.toLowerCase().replace(/\b[a-z]/g, ch => ch.toUpperCase());
     }
@@ -489,33 +521,73 @@
   function startSpeech(key, btn, mode, onApply) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return alert('Voice recognition is not supported in this browser.');
+
     const wasSame = micState.activeKey === key && micState.activeBtn === btn;
-    stopActiveMic();
+    stopActiveMic(false);
     if (wasSame) return;
 
     const rec = new SR();
-    rec.lang = document.getElementById('voiceLang').value || 'en-IN';
+    const selectedLang = document.getElementById('voiceLang').value || 'en-IN';
+    rec.lang = (mode === 'phone' || mode === 'serial') ? 'en-IN' : selectedLang;
     rec.continuous = false;
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
+    rec.interimResults = true;
+    rec.maxAlternatives = 3;
 
-    micState.rec = rec; micState.activeKey = key; micState.activeBtn = btn; micState.finalized = false;
+    micState.rec = rec;
+    micState.activeKey = key;
+    micState.activeBtn = btn;
+    micState.onApply = onApply;
+    micState.latestText = '';
+    micState.applied = false;
     syncMicUi(key, btn);
 
-    const maxMs = (mode === 'name' || mode === 'village') ? 3200 : 5000;
-    micState.timer = setTimeout(() => stopActiveMic(), maxMs);
+    const scheduleAutoFinish = (delayMs) => {
+      clearTimeout(micState.silenceTimer);
+      micState.silenceTimer = setTimeout(() => {
+        stopActiveMic(true, onApply);
+      }, delayMs);
+    };
+
+    micState.hardTimer = setTimeout(() => {
+      stopActiveMic(true, onApply);
+    }, mode === 'phone' ? 8500 : 7000);
 
     rec.onresult = (event) => {
-      if (micState.finalized) return;
-      const alt = event.results && event.results[0] && event.results[0][0];
-      const clean = alt && alt.transcript ? alt.transcript.trim() : '';
-      if (clean) onApply(clean);
-      micState.finalized = true;
-      stopActiveMic();
+      let combined = '';
+      let hasFinal = false;
+
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        if (res.isFinal) hasFinal = true;
+        const bestAlt = res[0] && res[0].transcript ? res[0].transcript.trim() : '';
+        if (bestAlt) combined += (combined ? ' ' : '') + bestAlt;
+      }
+
+      if (combined) {
+        micState.latestText = combined;
+        if (mode === 'name' || mode === 'village') {
+          const cleanedLive = cleanPersonOrVillage(combined);
+          if (cleanedLive && micState.activeKey === key) {
+            const targetId = key.replace('field:', '');
+            const inp = document.getElementById(targetId);
+            if (inp) inp.value = cleanedLive;
+          }
+        }
+      }
+
+      if (hasFinal) {
+        stopActiveMic(true, onApply);
+      } else {
+        scheduleAutoFinish(850);
+      }
     };
-    rec.onerror = () => stopActiveMic();
-    rec.onend = () => { if (micState.activeKey === key) stopActiveMic(); };
-    try { rec.start(); } catch (_) { stopActiveMic(); }
+
+    rec.onerror = () => stopActiveMic(true, onApply);
+    rec.onend = () => {
+      if (micState.activeKey === key) stopActiveMic(true, onApply);
+    };
+
+    try { rec.start(); } catch (_) { stopActiveMic(false); }
   }
 
   function toggleFieldMic(inputId, mode) {
@@ -524,7 +596,7 @@
     if (!input || !btn) return;
     startSpeech('field:' + inputId, btn, mode, (text) => {
       if (mode === 'phone') {
-        const formatted = formatWhatsAppPhone(text);
+        const formatted = normalizePhone10(text);
         if (formatted) input.value = formatted;
       } else {
         const cleaned = cleanPersonOrVillage(text);
@@ -573,23 +645,23 @@
     return `T${index + 1}`;
   }
 
-  function formatWhatsAppPhone(rawPhone) {
+  function normalizePhone10(rawPhone) {
     let digits = String(rawPhone || '').replace(/\D/g, '');
     if (!digits) return '';
     if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-    if (digits.length === 10) return '91' + digits;
-    while (digits.length > 12 && digits.startsWith('9191')) digits = digits.slice(2);
+    while (digits.length > 10 && digits.startsWith('91')) digits = digits.slice(2);
+    if (digits.length > 10) digits = digits.slice(-10);
     return digits;
   }
 
   function normalizePhoneInput() {
     const el = document.getElementById('phone');
-    const formatted = formatWhatsAppPhone(el.value);
+    const formatted = normalizePhone10(el.value);
     if (formatted) el.value = formatted;
   }
 
   function showTab(id, el) {
-    stopActiveMic();
+    stopActiveMic(false);
     document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
     document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
     document.getElementById(id).classList.add('active');
@@ -604,7 +676,7 @@
   }
 
   function toggleScan(target) {
-    stopActiveMic();
+    stopActiveMic(false);
     scanTarget = target;
     const readerEl = document.getElementById('reader');
     if (scanner) {
@@ -934,7 +1006,7 @@
   }
 
   async function saveAndPrint(forceSave = false, overrideItems = null) {
-    stopActiveMic();
+    stopActiveMic(true);
     const items = overrideItems || getEffectiveItems();
     if (!items.length) {
       return setStatus('billStatus', 'SKU and Sale Price are required — enter them above or add from Rates.', true);
@@ -967,9 +1039,9 @@
 
     const sendWa = document.getElementById('autoWaBill').checked;
     const autoPrint = document.getElementById('autoPrintBill').checked;
-    const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
-    if (sendWa && cleanPhone.length < 12) {
-      return setStatus('billStatus', 'Enter a valid 10-digit Indian phone number (saved as 91XXXXXXXXXX) for WhatsApp.', true);
+    const cleanPhone = normalizePhone10(document.getElementById('phone').value);
+    if (sendWa && cleanPhone.length < 10) {
+      return setStatus('billStatus', 'Enter a valid 10-digit Indian phone number for WhatsApp.', true);
     }
 
     const totals = calcMultiTotals(items);
@@ -1022,7 +1094,7 @@
       const data = await parseJsonSafe(res);
       if (!data.ok) return setStatus('billStatus', data.error, true);
 
-      const savedPhone = data.phone || cleanPhone;
+      const savedPhone = normalizePhone10(data.phone || cleanPhone);
       if (savedPhone) document.getElementById('phone').value = savedPhone;
 
       const receiptItems = mergeSavedSerialsIntoItems(items, data.savedSerials);
