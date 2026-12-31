@@ -109,6 +109,21 @@
       100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
     }
 
+    .serial-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      margin: 13px 0 6px;
+    }
+    .serial-head label { margin: 0; }
+    .serial-tools { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tiny-btn {
+      border: 1px solid var(--border); background: var(--surface-alt); color: var(--navy);
+      font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 7px; cursor: pointer;
+    }
+    .slot-tag {
+      font-size: 11px; font-weight: 800; color: var(--muted);
+      min-width: 58px; text-align: left; flex-shrink: 0;
+    }
+
     .btn {
       width: 100%; margin-top: 15px; padding: 14px; border: 0; border-radius: 12px;
       font-weight: 800; font-size: 15.5px; cursor: pointer;
@@ -141,7 +156,7 @@
     }
     .cart-row {
       display: flex; justify-content: space-between; align-items: center;
-      gap: 8px; padding: 7px 0; border-bottom: 1px dashed #cbd5e1; font-size: 13px;
+      gap: 8px; padding: 8px 0; border-bottom: 1px dashed #cbd5e1; font-size: 13px;
     }
     .cart-row:last-child { border-bottom: 0; }
     .rm-btn {
@@ -224,7 +239,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v7.2 • SERIAL</span>
+      <span class="ver-pill">v7.3 • SERIAL</span>
     </div>
   </div>
 
@@ -247,7 +262,7 @@
     <div class="row">
       <div style="flex:1;">
         <label>Qty</label>
-        <input id="qty" type="number" min="1" value="1" oninput="syncSerialSlots(); updateGstPreview();" />
+        <input id="qty" type="number" min="1" max="20" value="1" oninput="syncSerialSlots(); updateGstPreview();" />
       </div>
       <div style="flex:2;">
         <label>Sale Price (₹ per tyre, Incl. GST)</label>
@@ -255,10 +270,16 @@
       </div>
     </div>
 
-    <label>Sidewall DOT / Serial No(s). (For Warranty &amp; Purchase Proof)</label>
+    <div class="serial-head">
+      <label>Sidewall DOT / Serial No(s).</label>
+      <div class="serial-tools">
+        <button type="button" class="tiny-btn" onclick="pasteSplitMainSerials()">Paste / Split All</button>
+        <button type="button" class="tiny-btn" onclick="clearMainSerials()">Clear Serials</button>
+      </div>
+    </div>
     <div id="serialSlots"></div>
 
-    <button type="button" class="action-btn add" onclick="addCurrentSkuToCart()">+ Add Tyre Type to Invoice</button>
+    <button type="button" class="action-btn add" onclick="addCurrentSkuToCart()">+ Add Tyre Type to Invoice (e.g. Tractor Front + Rear)</button>
 
     <div class="cart-box">
       <div class="cart-title">
@@ -286,9 +307,9 @@
       <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="toggleFieldMic('village', 'text')">🎤</button>
     </div>
 
-    <label>Phone Number (Optional unless WhatsApp send is checked)</label>
+    <label>Phone Number (Saved with 91 prefix for WhatsApp)</label>
     <div class="row">
-      <input id="phone" inputmode="numeric" placeholder="Tap mic to speak phone number" />
+      <input id="phone" inputmode="numeric" placeholder="9876543210 or 919876543210" onblur="normalizePhoneInput()" />
       <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="toggleFieldMic('phone', 'phone')">🎤</button>
     </div>
 
@@ -352,11 +373,12 @@
       <button class="chip" onclick="setRateCat('2W', this)">RATE-2W</button>
       <button class="chip" onclick="setRateCat('3W', this)">RATE-3W</button>
       <button class="chip" onclick="setRateCat('PCR', this)">RATE-PCR</button>
+      <button class="chip" onclick="setRateCat('TRACTOR', this)">RATE-TRACTOR</button>
     </div>
     <div class="chip-row">
       <button class="chip active" onclick="setMult(1, this)">1 Tyre</button>
-      <button class="chip" onclick="setMult(2, this)">2 Tyres</button>
-      <button class="chip" onclick="setMult(4, this)">4 Tyres</button>
+      <button class="chip" onclick="setMult(2, this)">2 Tyres (Bike/Lorry/Tractor)</button>
+      <button class="chip" onclick="setMult(4, this)">4 Tyres (Car/Set)</button>
     </div>
     <table>
       <thead><tr><th>SKU / Size</th><th>Rate</th><th>Total</th><th>Action</th></tr></thead>
@@ -391,6 +413,7 @@
       <option value="PCR">PCR / Car (2–3%)</option>
       <option value="2W">2W / Bike & Scooter (3–4%)</option>
       <option value="3W">3W / Auto (3–4%)</option>
+      <option value="TRACTOR">TRACTOR (2–3%)</option>
     </select>
     <label>Hike %</label>
     <input id="revPct" type="number" step="0.1" value="3" />
@@ -427,21 +450,11 @@
   let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
   let lastPngFile = null, lastShareText = '';
   let billItems = [];
-  let pendingRateSaveItems = null;
+  let pendingForceSaveItems = null;
 
-  // Deterministic Mic Controller (prevents duplicate/overlapping sessions)
-  const micState = {
-    rec: null,
-    activeKey: null,
-    activeBtn: null,
-    timer: null,
-    finalized: false
-  };
+  const micState = { rec: null, activeKey: null, activeBtn: null, timer: null, finalized: false };
 
-  function allMicButtons() {
-    return Array.from(document.querySelectorAll('.mic-btn'));
-  }
-
+  function allMicButtons() { return Array.from(document.querySelectorAll('.mic-btn')); }
   function syncMicUi(activeKey, activeBtn) {
     allMicButtons().forEach(btn => {
       const isActive = Boolean(activeBtn && btn === activeBtn);
@@ -450,22 +463,14 @@
       btn.disabled = Boolean(activeKey) && !isActive;
     });
   }
-
   function stopActiveMic() {
     clearTimeout(micState.timer);
     micState.timer = null;
     const rec = micState.rec;
-    micState.rec = null;
-    micState.activeKey = null;
-    micState.activeBtn = null;
-    micState.finalized = true;
+    micState.rec = null; micState.activeKey = null; micState.activeBtn = null; micState.finalized = true;
     if (rec) {
-      rec.onresult = null;
-      rec.onerror = null;
-      rec.onend = null;
-      try { rec.abort(); } catch (_) {
-        try { rec.stop(); } catch (__) {}
-      }
+      rec.onresult = null; rec.onerror = null; rec.onend = null;
+      try { rec.abort(); } catch (_) { try { rec.stop(); } catch (__) {} }
     }
     syncMicUi(null, null);
   }
@@ -474,7 +479,7 @@
     return String(raw || '')
       .toUpperCase()
       .replace(/\bDASH\b|\bHYPHEN\b/g, '-')
-      .replace(/[^A-Z0-9\s-]/g, ' ')
+      .replace(/[^A-Z0-9\s/-]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -482,7 +487,6 @@
   function startSpeech(key, btn, mode, onApply) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return alert('Voice recognition is not supported in this browser.');
-
     const wasSame = micState.activeKey === key && micState.activeBtn === btn;
     stopActiveMic();
     if (wasSame) return;
@@ -493,17 +497,12 @@
     rec.interimResults = mode === 'phone';
     rec.maxAlternatives = 1;
 
-    micState.rec = rec;
-    micState.activeKey = key;
-    micState.activeBtn = btn;
-    micState.finalized = false;
+    micState.rec = rec; micState.activeKey = key; micState.activeBtn = btn; micState.finalized = false;
     syncMicUi(key, btn);
 
     const resetTimer = () => {
       clearTimeout(micState.timer);
-      if (mode === 'phone') {
-        micState.timer = setTimeout(() => stopActiveMic(), 2400);
-      }
+      if (mode === 'phone') micState.timer = setTimeout(() => stopActiveMic(), 2400);
     };
 
     rec.onresult = (event) => {
@@ -515,25 +514,12 @@
       }
       const clean = transcript.trim();
       if (clean) onApply(clean);
-      if (mode === 'phone') {
-        resetTimer();
-      } else {
-        micState.finalized = true;
-        stopActiveMic();
-      }
+      if (mode === 'phone') resetTimer();
+      else { micState.finalized = true; stopActiveMic(); }
     };
-
     rec.onerror = () => stopActiveMic();
-    rec.onend = () => {
-      if (micState.activeKey === key) stopActiveMic();
-    };
-
-    try {
-      rec.start();
-      resetTimer();
-    } catch (_) {
-      stopActiveMic();
-    }
+    rec.onend = () => { if (micState.activeKey === key) stopActiveMic(); };
+    try { rec.start(); resetTimer(); } catch (_) { stopActiveMic(); }
   }
 
   function toggleFieldMic(inputId, mode) {
@@ -542,8 +528,8 @@
     if (!input || !btn) return;
     startSpeech('field:' + inputId, btn, mode, (text) => {
       if (mode === 'phone') {
-        const digits = text.replace(/\D/g, '');
-        if (digits) input.value = digits;
+        const normalized = formatWhatsAppPhone(text);
+        if (normalized) input.value = normalized;
       } else {
         input.value = text;
       }
@@ -555,9 +541,118 @@
     const input = row ? row.querySelector('.serial-inp') : null;
     if (!input) return;
     startSpeech('serial:' + index, btn, 'serial', (text) => {
-      const normalized = normalizeSerialSpeech(text);
-      if (normalized) input.value = normalized;
+      const tokens = splitSerialBatch(text);
+      const inputs = Array.from(document.querySelectorAll('#serialSlots .serial-inp'));
+      if (tokens.length > 1 && inputs.length > 1) {
+        tokens.slice(0, inputs.length - index).forEach((t, offset) => {
+          inputs[index + offset].value = t;
+        });
+      } else {
+        input.value = normalizeSerialSpeech(text);
+      }
     });
+  }
+
+  function splitSerialBatch(raw) {
+    const norm = normalizeSerialSpeech(raw);
+    if (!norm) return [];
+    if (/[,\n;|/]+/.test(norm)) {
+      return norm.split(/[,\n;|/]+/).map(s => s.trim()).filter(Boolean);
+    }
+    const parts = norm.split(/\s+/).filter(Boolean);
+    if (parts.length > 1 && parts.every(p => /^[A-Z0-9-]{3,12}$/.test(p))) {
+      return parts;
+    }
+    return [norm];
+  }
+
+  function getSlotHint(qty, index, category) {
+    if (qty === 4 && (!category || category === 'PCR')) {
+      return ['FL', 'FR', 'RL', 'RR'][index] || `T${index + 1}`;
+    }
+    if (qty === 2 && category === 'LORRY') return index === 0 ? 'L-1' : 'L-2';
+    if (qty === 2 && category === '2W') return index === 0 ? 'F/R-1' : 'F/R-2';
+    return `T${index + 1}`;
+  }
+
+  function syncSerialSlots() {
+    const qty = Math.max(1, Math.min(20, Number(document.getElementById('qty').value) || 1));
+    const wrap = document.getElementById('serialSlots');
+    const existing = Array.from(wrap.querySelectorAll('.serial-inp')).map(i => i.value);
+    const cat = (lastSkuInfo && lastSkuInfo.category) || '';
+    wrap.innerHTML = '';
+
+    for (let i = 0; i < qty; i++) {
+      const row = document.createElement('div');
+      row.className = 'row';
+      if (i > 0) row.style.marginTop = '7px';
+
+      const tag = document.createElement('span');
+      tag.className = 'slot-tag';
+      tag.textContent = getSlotHint(qty, i, cat);
+
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'serial-inp';
+      inp.placeholder = qty === 1 ? 'e.g. 2236 or DOT 7A2B 2426' : `Tyre ${i + 1} sidewall serial`;
+      inp.value = existing[i] || '';
+
+      const mic = document.createElement('button');
+      mic.type = 'button';
+      mic.className = 'mic-btn mic-phone';
+      mic.setAttribute('aria-label', `Serial ${i + 1} Mic`);
+      mic.textContent = '🎤';
+      mic.onclick = () => speakSerialSlot(mic, i);
+
+      row.appendChild(tag);
+      row.appendChild(inp);
+      row.appendChild(mic);
+      wrap.appendChild(row);
+    }
+    if (micState.activeKey && micState.activeKey.startsWith('serial:')) stopActiveMic();
+  }
+
+  function pasteSplitMainSerials() {
+    const raw = prompt('Paste or type all tyre serials separated by comma, space, or slash (e.g. 2236, 2237):');
+    if (!raw) return;
+    const tokens = splitSerialBatch(raw);
+    if (!tokens.length) return;
+    if (tokens.length > 1) {
+      document.getElementById('qty').value = Math.min(20, tokens.length);
+      syncSerialSlots();
+    }
+    const inputs = Array.from(document.querySelectorAll('#serialSlots .serial-inp'));
+    tokens.slice(0, inputs.length).forEach((t, idx) => { inputs[idx].value = t; });
+    updateGstPreview();
+  }
+
+  function clearMainSerials() {
+    Array.from(document.querySelectorAll('#serialSlots .serial-inp')).forEach(i => { i.value = ''; });
+  }
+
+  function readSerialArray() {
+    return Array.from(document.querySelectorAll('#serialSlots .serial-inp'))
+      .map(i => i.value.trim().toUpperCase())
+      .filter(Boolean);
+  }
+
+  function readSerialInputValue() {
+    return readSerialArray().join(', ');
+  }
+
+  function formatWhatsAppPhone(rawPhone) {
+    let digits = String(rawPhone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
+    if (digits.length === 10) return '91' + digits;
+    while (digits.length > 12 && digits.startsWith('9191')) digits = digits.slice(2);
+    return digits;
+  }
+
+  function normalizePhoneInput() {
+    const el = document.getElementById('phone');
+    const formatted = formatWhatsAppPhone(el.value);
+    if (formatted) el.value = formatted;
   }
 
   function showTab(id, el) {
@@ -573,42 +668,6 @@
     const el = document.getElementById(id);
     el.className = 'status show ' + (isErr ? 'err' : 'ok');
     el.innerHTML = msg + (actionsHtml ? `<div class="status-actions">${actionsHtml}</div>` : '');
-  }
-
-  function syncSerialSlots() {
-    const qty = Math.max(1, Math.min(20, Number(document.getElementById('qty').value) || 1));
-    const wrap = document.getElementById('serialSlots');
-    const existing = Array.from(wrap.querySelectorAll('.serial-inp')).map(i => i.value);
-    wrap.innerHTML = '';
-    for (let i = 0; i < qty; i++) {
-      const row = document.createElement('div');
-      row.className = 'row';
-      if (i > 0) row.style.marginTop = '7px';
-      const inp = document.createElement('input');
-      inp.type = 'text';
-      inp.className = 'serial-inp';
-      inp.placeholder = qty === 1 ? 'e.g. 2236 or DOT 7A2B 2426' : `Tyre ${i + 1} sidewall serial`;
-      inp.value = existing[i] || '';
-      const mic = document.createElement('button');
-      mic.type = 'button';
-      mic.className = 'mic-btn mic-phone';
-      mic.setAttribute('aria-label', `Serial ${i + 1} Mic`);
-      mic.textContent = '🎤';
-      mic.onclick = () => speakSerialSlot(mic, i);
-      row.appendChild(inp);
-      row.appendChild(mic);
-      wrap.appendChild(row);
-    }
-    if (micState.activeKey && micState.activeKey.startsWith('serial:')) {
-      stopActiveMic();
-    }
-  }
-
-  function readSerialInputValue() {
-    return Array.from(document.querySelectorAll('#serialSlots .serial-inp'))
-      .map(i => i.value.trim().toUpperCase())
-      .filter(Boolean)
-      .join(', ');
   }
 
   function toggleScan(target) {
@@ -628,56 +687,90 @@
     }).catch(() => alert('Camera permission denied or unavailable.'));
   }
 
+  function ensureSerialsLength(serials, qty) {
+    const arr = Array.isArray(serials) ? serials.map(s => String(s || '').trim().toUpperCase()) : [];
+    while (arr.length < qty) arr.push('');
+    return arr.slice(0, qty);
+  }
+
   function getEffectiveItems() {
-    const slotSerial = readSerialInputValue();
+    const slotSerials = readSerialArray();
     if (billItems.length) {
-      return billItems.map((it, idx) => ({
-        ...it,
-        dotSerial: (it.dotSerial || (idx === 0 ? slotSerial : '')).trim().toUpperCase()
-      }));
+      return billItems.map((it, idx) => {
+        const qty = Math.max(1, Number(it.qty) || 1);
+        let serials = ensureSerialsLength(it.serials || splitSerialBatch(it.dotSerial), qty);
+        if (idx === 0 && serials.every(s => !s) && slotSerials.length) {
+          serials = ensureSerialsLength(slotSerials, qty);
+        }
+        return {
+          ...it,
+          qty,
+          serials,
+          dotSerial: serials.filter(Boolean).join(', ')
+        };
+      });
     }
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Math.max(1, Number(document.getElementById('qty').value) || 1);
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
     if (!sku || salePrice <= 0) return [];
-    return [{ sku, qty, salePrice, dotSerial: slotSerial, fromRate: false, label: lastSkuInfo ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku }];
+    const serials = ensureSerialsLength(slotSerials, qty);
+    return [{
+      sku, qty, salePrice, serials,
+      dotSerial: serials.filter(Boolean).join(', '),
+      fromRate: false,
+      category: (lastSkuInfo && lastSkuInfo.category) || '',
+      label: lastSkuInfo ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku
+    }];
   }
 
   function addCurrentSkuToCart() {
     const sku = document.getElementById('billSku').value.trim().toUpperCase();
     const qty = Math.max(1, Number(document.getElementById('qty').value) || 1);
     const salePrice = Number(document.getElementById('salePrice').value) || 0;
-    const dotSerial = readSerialInputValue();
+    const serials = ensureSerialsLength(readSerialArray(), qty);
     if (!sku || salePrice <= 0) {
       return setStatus('billStatus', 'Enter valid SKU and Sale Price before adding.', true);
     }
 
     const label = lastSkuInfo && lastSkuInfo.sku === sku ? `${lastSkuInfo.brand} ${lastSkuInfo.size}` : sku;
-    billItems.push({ sku, qty, salePrice, dotSerial, fromRate: false, label });
+    const category = (lastSkuInfo && lastSkuInfo.category) || '';
+    billItems.push({ sku, qty, salePrice, serials, dotSerial: serials.filter(Boolean).join(', '), fromRate: false, category, label });
     document.getElementById('billSku').value = '';
     document.getElementById('qty').value = 1;
     document.getElementById('salePrice').value = '';
-    syncSerialSlots();
     lastSkuInfo = null;
-    document.getElementById('billTitle').textContent = 'Added to invoice — scan/enter next tyre category or save';
+    syncSerialSlots();
+    clearMainSerials();
+    document.getElementById('billTitle').textContent = 'Added to invoice — add next tyre (e.g. Tractor Rear) or save';
     renderCart();
   }
 
-  function setCartItemSerial(index, value) {
-    if (!billItems[index]) return;
-    billItems[index].dotSerial = String(value || '').trim().toUpperCase();
+  function setCartItemSlot(itemIndex, slotIndex, value) {
+    const it = billItems[itemIndex];
+    if (!it) return;
+    const qty = Math.max(1, Number(it.qty) || 1);
+    const serials = ensureSerialsLength(it.serials || splitSerialBatch(it.dotSerial), qty);
+    serials[slotIndex] = String(value || '').trim().toUpperCase();
+    it.serials = serials;
+    it.dotSerial = serials.filter(Boolean).join(', ');
   }
 
-  function removeCartItem(i) {
-    billItems.splice(i, 1);
+  function pasteSplitCartItem(itemIndex) {
+    const it = billItems[itemIndex];
+    if (!it) return;
+    const raw = prompt(`Paste serials for ${it.sku} (Qty ${it.qty}):`);
+    if (!raw) return;
+    const tokens = splitSerialBatch(raw);
+    const qty = Math.max(1, Number(it.qty) || 1);
+    const serials = ensureSerialsLength(tokens, qty);
+    it.serials = serials;
+    it.dotSerial = serials.filter(Boolean).join(', ');
     renderCart();
   }
 
-  function clearCart() {
-    billItems = [];
-    pendingRateSaveItems = null;
-    renderCart();
-  }
+  function removeCartItem(i) { billItems.splice(i, 1); renderCart(); }
+  function clearCart() { billItems = []; pendingForceSaveItems = null; renderCart(); }
 
   function renderCart() {
     document.getElementById('cartCount').textContent = billItems.length;
@@ -685,21 +778,39 @@
     if (!billItems.length) {
       el.innerHTML = '<span style="color:var(--muted);font-size:12.5px;">No multi-item rows yet — save directly or click + Add Tyre Type to Invoice.</span>';
     } else {
-      el.innerHTML = billItems.map((it, i) => `
-        <div class="cart-row" style="flex-direction:column;align-items:stretch;gap:6px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-            <div><b>${it.sku}</b> × ${it.qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span></div>
-            <div><b>₹${(it.qty * it.salePrice).toFixed(2)}</b> <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button></div>
+      el.innerHTML = billItems.map((it, i) => {
+        const qty = Math.max(1, Number(it.qty) || 1);
+        const serials = ensureSerialsLength(it.serials || splitSerialBatch(it.dotSerial), qty);
+        const slotsHtml = serials.map((sn, sIdx) => {
+          const hint = getSlotHint(qty, sIdx, it.category);
+          return `
+            <div class="row" style="margin-top:5px;">
+              <span class="slot-tag">${hint}</span>
+              <input
+                type="text"
+                value="${sn.replace(/"/g, '&quot;')}"
+                placeholder="Tyre ${sIdx + 1} serial for ${it.sku}"
+                oninput="setCartItemSlot(${i}, ${sIdx}, this.value)"
+                style="padding:7px 10px;font-size:13px;"
+              />
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <div class="cart-row" style="flex-direction:column;align-items:stretch;gap:4px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div><b>${it.sku}</b> × ${qty} @ ₹${it.salePrice} <span style="color:var(--muted)">(${it.label})</span></div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <button type="button" class="tiny-btn" onclick="pasteSplitCartItem(${i})">Split</button>
+                <b>₹${(qty * it.salePrice).toFixed(2)}</b>
+                <button type="button" class="rm-btn" onclick="removeCartItem(${i})">×</button>
+              </div>
+            </div>
+            ${slotsHtml}
           </div>
-          <input
-            type="text"
-            value="${(it.dotSerial || '').replace(/"/g, '&quot;')}"
-            placeholder="Sidewall DOT / Serial for ${it.sku}"
-            oninput="setCartItemSerial(${i}, this.value)"
-            style="padding:8px 10px;font-size:13.5px;"
-          />
-        </div>
-      `).join('');
+        `;
+      }).join('');
     }
     updateGstPreview();
   }
@@ -728,7 +839,6 @@
     if (!gstOn || totalGstPct <= 0) {
       return { gstOn, taxable: grandTotal, cgstPct: 0, sgstPct: 0, cgstAmt: 0, sgstAmt: 0, grandTotal };
     }
-
     const taxable = +(grandTotal / (1 + totalGstPct / 100)).toFixed(2);
     const totalTax = +(grandTotal - taxable).toFixed(2);
     const cgstAmt = +(totalTax * (cgstPct / totalGstPct)).toFixed(2);
@@ -742,27 +852,13 @@
     const totalQty = items.reduce((s, it) => s + (Number(it.qty) || 1), 0);
     const summaryEl = document.getElementById('billSummary');
     if (summaryEl) {
-      const modeLabel = billItems.length
-        ? `${billItems.length} cart row(s), ${totalQty} tyre(s)`
-        : `${totalQty} tyre(s)`;
+      const modeLabel = billItems.length ? `${billItems.length} cart row(s), ${totalQty} tyre(s)` : `${totalQty} tyre(s)`;
       summaryEl.textContent = `Total to Bill: ₹${t.grandTotal.toFixed(2)} (${modeLabel})`;
     }
-
     const el = document.getElementById('gstPreview');
-    if (!t.gstOn || t.grandTotal <= 0) {
-      el.textContent = '';
-      el.classList.remove('show');
-      return;
-    }
+    if (!t.gstOn || t.grandTotal <= 0) { el.textContent = ''; el.classList.remove('show'); return; }
     el.textContent = `Taxable: ₹${t.taxable.toFixed(2)} | CGST (${t.cgstPct}%): ₹${t.cgstAmt.toFixed(2)} | SGST (${t.sgstPct}%): ₹${t.sgstAmt.toFixed(2)} | Total: ₹${t.grandTotal.toFixed(2)}`;
     el.classList.add('show');
-  }
-
-  function formatWhatsAppPhone(rawPhone) {
-    const digits = String(rawPhone || '').replace(/\D/g, '');
-    if (digits.length === 10) return '91' + digits;
-    if (digits.length === 12 && digits.startsWith('91')) return digits;
-    return digits;
   }
 
   function blobToBase64(blob) {
@@ -848,23 +944,16 @@
     let cursor = 0;
     return items.map(it => {
       const qty = Math.max(1, Number(it.qty) || 1);
-      const entered = parseSerialTokens(it.dotSerial);
+      const entered = (it.serials || splitSerialBatch(it.dotSerial)).filter(Boolean);
       if (entered.length > 1 && entered.length === qty && cursor + qty <= cleanSaved.length) {
         const slice = cleanSaved.slice(cursor, cursor + qty);
         cursor += qty;
-        return { ...it, dotSerial: slice.join(', ') };
+        return { ...it, serials: slice, dotSerial: slice.join(', ') };
       }
       const nextVal = cleanSaved[cursor] || it.dotSerial || '';
       cursor += 1;
       return { ...it, dotSerial: nextVal };
     });
-  }
-
-  function parseSerialTokens(raw) {
-    return String(raw || '')
-      .split(/[,\n;|]+/)
-      .map(s => s.trim().toUpperCase())
-      .filter(Boolean);
   }
 
   async function renderBillPngFile(receiptHtml, billId) {
@@ -877,41 +966,25 @@
     return new File([blob], `${billId || 'SLGT-Bill'}.png`, { type: 'image/png' });
   }
 
-  function printCurrentReceipt() {
-    if (!document.getElementById('receipt').innerHTML.trim()) return;
-    window.print();
-  }
-
+  function printCurrentReceipt() { if (document.getElementById('receipt').innerHTML.trim()) window.print(); }
   function downloadLastPng() {
     if (!lastPngFile) return;
     const url = URL.createObjectURL(lastPngFile);
     const a = document.createElement('a');
-    a.href = url;
-    a.download = lastPngFile.name;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    a.href = url; a.download = lastPngFile.name;
+    document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
-
   async function shareLastPng() {
-    if (!lastPngFile || !navigator.canShare || !navigator.canShare({ files: [lastPngFile] })) {
-      return downloadLastPng();
-    }
-    try {
-      await navigator.share({ title: lastPngFile.name, text: lastShareText, files: [lastPngFile] });
-    } catch (_) {
-      downloadLastPng();
-    }
+    if (!lastPngFile || !navigator.canShare || !navigator.canShare({ files: [lastPngFile] })) return downloadLastPng();
+    try { await navigator.share({ title: lastPngFile.name, text: lastShareText, files: [lastPngFile] }); }
+    catch (_) { downloadLastPng(); }
   }
 
   async function parseJsonSafe(res) {
     const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch (_) {
-      throw new Error(text.slice(0, 180) || 'Invalid response from server');
-    }
+    try { return JSON.parse(text); }
+    catch (_) { throw new Error(text.slice(0, 180) || 'Invalid response from server'); }
   }
 
   async function loadSku() {
@@ -924,6 +997,7 @@
       lastSkuInfo = { ...data.item, sku };
       document.getElementById('billTitle').textContent = `${data.item.brand} — ${data.item.size} (${data.item.stockStatus})`;
       document.getElementById('salePrice').value = data.item.defaultPrice || '';
+      syncSerialSlots();
       updateGstPreview();
     } catch (err) {
       setStatus('billStatus', err.message, true);
@@ -931,15 +1005,15 @@
   }
 
   function continueForceSave() {
-    const itemsToSave = pendingRateSaveItems;
-    pendingRateSaveItems = null;
+    const itemsToSave = pendingForceSaveItems;
+    pendingForceSaveItems = null;
     if (!itemsToSave || !itemsToSave.length) return;
     saveAndPrint(true, itemsToSave);
   }
 
   function cancelForceSave() {
-    pendingRateSaveItems = null;
-    setStatus('billStatus', 'Save paused — enter the sidewall serial in the cart row above, then click Save & Print Bill.', true);
+    pendingForceSaveItems = null;
+    setStatus('billStatus', 'Save paused — enter the missing sidewall serials, then click Save & Print Bill.', true);
   }
 
   async function saveAndPrint(forceSave = false, overrideItems = null) {
@@ -949,17 +1023,26 @@
       return setStatus('billStatus', 'SKU and Sale Price are required — enter them above or click + Add Tyre Type to Invoice.', true);
     }
 
-    const missingRateSerials = items.filter(it => it.fromRate && !String(it.dotSerial || '').trim());
-    if (!forceSave && missingRateSerials.length) {
-      pendingRateSaveItems = items;
-      const skus = missingRateSerials.map(it => it.sku).join(', ');
+    const incomplete = items.filter(it => {
+      const qty = Math.max(1, Number(it.qty) || 1);
+      const filled = (it.serials || splitSerialBatch(it.dotSerial)).filter(Boolean);
+      return filled.length < qty;
+    });
+
+    if (!forceSave && incomplete.length) {
+      pendingForceSaveItems = items;
+      const summary = incomplete.map(it => {
+        const qty = Math.max(1, Number(it.qty) || 1);
+        const filled = (it.serials || splitSerialBatch(it.dotSerial)).filter(Boolean).length;
+        return `${it.sku} (${filled}/${qty})`;
+      }).join(', ');
       const actionsHtml = [
         '<button type="button" class="mini-link" onclick="continueForceSave()">Save Anyway</button>',
-        '<button type="button" class="mini-link" onclick="cancelForceSave()">Enter Serial</button>'
+        '<button type="button" class="mini-link" onclick="cancelForceSave()">Fill Missing</button>'
       ].join('');
       return setStatus(
         'billStatus',
-        `Warning: Rates item(s) missing sidewall serial: ${skus}. Add serials in the cart above or confirm saving without them.`,
+        `Warning: Missing sidewall serial(s) for ${summary}. Fill all tyre slots or confirm saving anyway.`,
         true,
         actionsHtml
       );
@@ -968,8 +1051,8 @@
     const sendWa = document.getElementById('autoWaBill').checked;
     const autoPrint = document.getElementById('autoPrintBill').checked;
     const cleanPhone = formatWhatsAppPhone(document.getElementById('phone').value);
-    if (sendWa && cleanPhone.length < 10) {
-      return setStatus('billStatus', 'Enter a valid phone number to send WhatsApp invoice, or uncheck Send WhatsApp invoice.', true);
+    if (sendWa && cleanPhone.length < 12) {
+      return setStatus('billStatus', 'Enter a valid 10-digit Indian phone number (saved as 91XXXXXXXXXX) for WhatsApp.', true);
     }
 
     const totals = calcMultiTotals(items);
@@ -991,14 +1074,17 @@
           billPngBase64 = await blobToBase64(previewPng);
           billFilename = previewPng.name;
         }
-      } catch (_) {
-        billPngBase64 = '';
-      }
+      } catch (_) { billPngBase64 = ''; }
     }
 
     const payload = {
       action: 'sale',
-      items,
+      items: items.map(it => ({
+        sku: it.sku,
+        qty: it.qty,
+        salePrice: it.salePrice,
+        dotSerial: (it.serials && it.serials.length ? it.serials.filter(Boolean).join(', ') : it.dotSerial) || ''
+      })),
       gstEnabled: totals.gstOn,
       cgstPct: totals.cgstPct, sgstPct: totals.sgstPct,
       cgstAmt: totals.cgstAmt, sgstAmt: totals.sgstAmt,
@@ -1019,22 +1105,22 @@
       const data = await parseJsonSafe(res);
       if (!data.ok) return setStatus('billStatus', data.error, true);
 
+      const savedPhone = data.phone || cleanPhone;
+      if (savedPhone) document.getElementById('phone').value = savedPhone;
+
       const receiptItems = mergeSavedSerialsIntoItems(items, data.savedSerials);
       const billMeta = {
         billId: data.billId,
         date: new Date().toLocaleString('en-IN'),
-        paymentMode, customerName, village, phone: cleanPhone
+        paymentMode, customerName, village, phone: savedPhone
       };
 
       const receiptHtml = buildReceiptHtml(billMeta, receiptItems);
       document.getElementById('receipt').innerHTML = receiptHtml;
       lastShareText = buildReceiptCaption(billMeta, receiptItems, totals);
 
-      try {
-        lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId);
-      } catch (_) {
-        lastPngFile = null;
-      }
+      try { lastPngFile = await renderBillPngFile(receiptHtml, billMeta.billId); }
+      catch (_) { lastPngFile = null; }
 
       const canSharePng = Boolean(lastPngFile && navigator.canShare && navigator.canShare({ files: [lastPngFile] }));
       const actionsHtml = [
@@ -1057,9 +1143,7 @@
       );
 
       clearCart();
-      if (autoPrint) {
-        setTimeout(() => window.print(), 140);
-      }
+      if (autoPrint) setTimeout(() => window.print(), 140);
     } catch (err) {
       setStatus('billStatus', err.message, true);
     } finally {
@@ -1095,7 +1179,7 @@
           <td><b>${it.sku}</b><br/><span style="color:#52637a">${it.size} • ${it.stockStatus}</span></td>
           <td>₹${it.price.toLocaleString('en-IN')}</td>
           <td><b>₹${(it.price * mult).toLocaleString('en-IN')}</b></td>
-          <td><button class="chip" onclick="addFromRate('${it.sku}', '${it.brand} ${it.size}', ${mult}, ${it.price})">+ Bill</button></td>
+          <td><button class="chip" onclick="addFromRate('${it.sku}', '${it.brand} ${it.size}', ${mult}, ${it.price}, '${currentCat}')">+ Bill</button></td>
         </tr>
       `).join('');
     } catch (err) {
@@ -1103,9 +1187,14 @@
     }
   }
 
-  function addFromRate(sku, label, qty, salePrice) {
-    const prefill = readSerialInputValue();
-    billItems.push({ sku, qty, salePrice, dotSerial: prefill, fromRate: true, label });
+  function addFromRate(sku, label, qty, salePrice, category) {
+    const slotSerials = readSerialArray();
+    const serials = ensureSerialsLength(slotSerials, qty);
+    billItems.push({
+      sku, qty, salePrice, serials,
+      dotSerial: serials.filter(Boolean).join(', '),
+      fromRate: true, category, label
+    });
     renderCart();
     showTab('bill', document.querySelector('.tabs .tab'));
   }
@@ -1124,9 +1213,7 @@
       const data = await parseJsonSafe(res);
       if (!data.ok) return setStatus('stockStatus', data.error, true);
       setStatus('stockStatus', `Added ${data.purchaseId} (${data.sku} +${data.qtyAdded})`);
-    } catch (err) {
-      setStatus('stockStatus', err.message, true);
-    }
+    } catch (err) { setStatus('stockStatus', err.message, true); }
   }
 
   async function runRevision(dryRun) {
@@ -1142,21 +1229,12 @@
       const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
       const data = await parseJsonSafe(res);
       if (!data.ok) return setStatus('priceStatus', data.error, true);
-
       const body = document.getElementById('revBody');
       body.innerHTML = (data.preview || []).map(row => `
         <tr><td>${row.sku}</td><td>₹${row.oldPrice}</td><td><b>₹${row.newPrice}</b></td></tr>
       `).join('');
-
-      setStatus(
-        'priceStatus',
-        dryRun
-          ? `Preview ready for ${data.count} items in ${data.category}.`
-          : `Committed ${data.count} updated prices in ${data.category}.`
-      );
-    } catch (err) {
-      setStatus('priceStatus', err.message, true);
-    }
+      setStatus('priceStatus', dryRun ? `Preview ready for ${data.count} items in ${data.category}.` : `Committed ${data.count} updated prices in ${data.category}.`);
+    } catch (err) { setStatus('priceStatus', err.message, true); }
   }
 
   syncSerialSlots();
