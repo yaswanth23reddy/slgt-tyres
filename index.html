@@ -200,6 +200,48 @@
 
     #reader { width: 100%; border-radius: 12px; overflow: hidden; margin-top: 10px; }
 
+    /* Full-Screen Scanner Overlay */
+    #scanOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(16, 32, 56, 0.96);
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    #scanOverlay.open {
+      display: flex;
+    }
+    #scanOverlay .scan-title {
+      color: #ffffff;
+      font-size: 16px;
+      font-weight: 800;
+      margin-bottom: 12px;
+      text-align: center;
+    }
+    #scanOverlay #reader {
+      width: 100%;
+      max-width: 360px;
+      background: #000000;
+      border-radius: 14px;
+      overflow: hidden;
+      margin: 0;
+    }
+    #scanOverlay .scan-close {
+      margin-top: 16px;
+      padding: 12px 26px;
+      border: 0;
+      border-radius: 12px;
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+
     /* Minimal QR-Only 50x25mm Label Styles */
     .qr-grid-form { display: grid; grid-template-columns: 1.4fr 0.8fr 0.8fr; gap: 8px; margin-top: 8px; }
     .qr-preview-list { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
@@ -231,25 +273,59 @@
     #snapshot-wrap .rc-grand, #receipt .rc-grand { font-size: 15px; font-weight: 900; margin-top: 4px; }
 
     #receipt { display: none; }
+
+    @page {
+      size: 80mm auto;
+      margin: 0;
+    }
     @media print {
-      body:not(.printing-qr) {
-        @page { size: 80mm auto; margin: 2mm; }
-        background: #fff; padding: 0;
-      }
-      body:not(.printing-qr) * { visibility: hidden; }
-      body:not(.printing-qr) #receipt, body:not(.printing-qr) #receipt * { visibility: visible; }
-      body:not(.printing-qr) #receipt {
-        display: block !important; position: absolute; left: 0; top: 0;
-        width: 76mm; font-family: 'Courier New', monospace; font-size: 11.5px;
-        line-height: 1.35; color: #000; background: #fff; padding: 2mm;
+      html, body {
+        width: 80mm !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+        overflow: hidden !important;
       }
 
-      body.printing-qr { background: #fff; padding: 0; margin: 0; }
-      body.printing-qr > *:not(#qrPrintArea) { display: none !important; }
-      body.printing-qr #qrPrintArea { display: block !important; }
+      /* 1. Receipt print mode (Save & Print Bill) */
+      body:not(.printing-qr) > *:not(#receipt) {
+        display: none !important;
+      }
+      body:not(.printing-qr) #receipt {
+        display: block !important;
+        position: static !important;
+        width: 76mm !important;
+        margin: 0 auto !important;
+        padding: 2mm 2mm 4mm !important;
+        font-family: 'Courier New', monospace;
+        font-size: 11.5px;
+        line-height: 1.35;
+        color: #000000;
+        background: #ffffff;
+        page-break-inside: avoid;
+        break-inside: avoid;
+        page-break-after: avoid;
+        break-after: avoid;
+      }
+
+      /* 2. QR label print mode (50x25mm) */
+      body.printing-qr > *:not(#qrPrintArea) {
+        display: none !important;
+      }
+      body.printing-qr #qrPrintArea {
+        display: block !important;
+        position: static !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
       body.printing-qr .qr-sticker-50x25 {
-        border: 0; border-radius: 0; width: 50mm; height: 25mm;
-        page-break-after: always; break-after: page;
+        border: 0 !important;
+        border-radius: 0 !important;
+        width: 50mm !important;
+        height: 25mm !important;
+        page-break-after: always;
+        break-after: page;
       }
     }
   </style>
@@ -312,21 +388,21 @@
 
     <label>Customer Name</label>
     <div class="row">
-      <input id="custName" placeholder="Tap 🎤 &amp; speak name" />
-      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="toggleFieldMic('custName', 'name')">🎤</button>
+      <input id="custName" placeholder="Tap  &amp; speak name" />
+      <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="toggleFieldMic('custName', 'name')"></button>
     </div>
     <div class="mic-hint">One-tap voice: speaks name and fills automatically after a brief pause.</div>
 
     <label>Village Name</label>
     <div class="row">
-      <input id="village" placeholder="Tap 🎤 &amp; speak village" />
-      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="toggleFieldMic('village', 'village')">🎤</button>
+      <input id="village" placeholder="Tap  &amp; speak village" />
+      <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="toggleFieldMic('village', 'village')"></button>
     </div>
 
     <label>Phone Number (10 digits; 91 added only on WhatsApp send)</label>
     <div class="row">
       <input id="phone" inputmode="numeric" placeholder="9876543210" onblur="normalizePhoneInput()" />
-      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="toggleFieldMic('phone', 'phone')">🎤</button>
+      <button id="mic-phone" type="button" class="mic-btn mic-phone" aria-label="Phone Number Mic" onclick="toggleFieldMic('phone', 'phone')"></button>
     </div>
 
     <label>Payment Mode</label>
@@ -411,7 +487,7 @@
     </div>
     <label>Qty Added</label>
     <input id="purQty" type="number" min="1" value="2" />
-    <label>Unit Cost (₹)</label>
+    <label>Unit Cost ()</label>
     <input id="purCost" type="number" min="0" placeholder="1500" />
     <label>Challan / Invoice No</label>
     <input id="purChallan" placeholder="CH-104" />
@@ -433,7 +509,7 @@
     </select>
     <label>Hike %</label>
     <input id="revPct" type="number" step="0.1" value="3" />
-    <label>Rounding Step (₹)</label>
+    <label>Rounding Step ()</label>
     <select id="revRound">
       <option value="10">10</option>
       <option value="20">20</option>
@@ -463,7 +539,7 @@
         <input id="qrSku" placeholder="APW3.0018" value="APW3.0018" oninput="updateQrPayloadHint()" />
       </div>
       <div>
-        <label>Price (₹)</label>
+        <label>Price ()</label>
         <input id="qrPrice" type="number" min="1" placeholder="1850" value="1850" oninput="updateQrPayloadHint()" />
       </div>
       <div>
@@ -494,8 +570,12 @@
     <div id="qrStatus" class="status"></div>
     <div id="qrPreviewList" class="qr-preview-list"></div>
   </div>
+</div>
 
+<div id="scanOverlay">
+  <div class="scan-title">Point camera at Tyre QR Code</div>
   <div id="reader"></div>
+  <button type="button" class="scan-close" onclick="closeScanner()">✕ Close Scanner</button>
 </div>
 
 <div id="qrPrintArea"></div>
@@ -532,7 +612,7 @@
     allMicButtons().forEach(btn => {
       const isActive = Boolean(activeBtn && btn === activeBtn);
       btn.classList.toggle('listening', isActive);
-      btn.textContent = '🎤';
+      btn.textContent = '';
       btn.disabled = false;
     });
   }
@@ -802,30 +882,55 @@
     document.getElementById('qrPayloadPreview').textContent = `QR payload: ${buildQrPayload({ sku, price })}`;
   }
 
+  async function closeScanner() {
+    const overlay = document.getElementById('scanOverlay');
+    if (overlay) overlay.classList.remove('open');
+    document.body.style.overflow = '';
+    if (scanner) {
+      try { await scanner.stop(); } catch (_) {}
+      try { scanner.clear(); } catch (_) {}
+      scanner = null;
+    }
+    const readerEl = document.getElementById('reader');
+    if (readerEl) readerEl.innerHTML = '';
+  }
+
   function toggleScan(target) {
     stopActiveMic(false);
     scanTarget = target;
-    const readerEl = document.getElementById('reader');
+    const overlay = document.getElementById('scanOverlay');
+
     if (scanner) {
-      scanner.stop().then(() => { scanner.clear(); scanner = null; readerEl.innerHTML = ''; });
+      closeScanner();
       return;
     }
+
+    overlay.classList.add('open');
+    document.body.style.overflow = 'hidden';
+
     scanner = new Html5Qrcode('reader');
-    scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: 220 }, (code) => {
-      const parsed = parseQrPayload(code);
-      const clean = (parsed.sku || code).trim().toUpperCase();
-      if (scanTarget === 'bill') {
-        document.getElementById('billSku').value = clean;
-        if (parsed.price > 0) {
-          document.getElementById('salePrice').value = parsed.price;
-          updateGstPreview();
+    scanner.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 230, height: 230 } },
+      async (code) => {
+        const parsed = parseQrPayload(code);
+        const clean = (parsed.sku || code).trim().toUpperCase();
+        await closeScanner();
+        if (scanTarget === 'bill') {
+          document.getElementById('billSku').value = clean;
+          if (parsed.price > 0) {
+            document.getElementById('salePrice').value = parsed.price;
+            updateGstPreview();
+          }
+          loadSku();
+        } else {
+          document.getElementById('purSku').value = clean;
         }
-        loadSku();
-      } else {
-        document.getElementById('purSku').value = clean;
       }
-      scanner.stop().then(() => { scanner.clear(); scanner = null; readerEl.innerHTML = ''; });
-    }).catch(() => alert('Camera permission denied or unavailable.'));
+    ).catch(async () => {
+      await closeScanner();
+      alert('Camera permission denied or unavailable.');
+    });
   }
 
   function addQrBatchItem() {
@@ -1053,7 +1158,7 @@
                 oninput="setCartItemSlot(${i}, ${sIdx}, this.value)"
                 style="padding:8px 10px;font-size:13.5px;"
               />
-              <button type="button" class="mic-btn mic-phone" style="height:38px;width:44px;font-size:17px;" onclick="speakCartSerial(this, ${i}, ${sIdx})">🎤</button>
+              <button type="button" class="mic-btn mic-phone" style="height:38px;width:44px;font-size:17px;" onclick="speakCartSerial(this, ${i}, ${sIdx})"></button>
             </div>
           `;
         }).join('');
