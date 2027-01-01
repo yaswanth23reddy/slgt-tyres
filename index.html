@@ -381,7 +381,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v7.8 • QR</span>
+      <span class="ver-pill">v7.8 • FY</span>
     </div>
   </div>
 
@@ -530,7 +530,7 @@
     </div>
     <label>Qty Added</label>
     <input id="purQty" type="number" min="1" value="2" />
-    <label>Unit Cost (₹)</label>
+    <label>Unit Cost (&#8377;)</label>
     <input id="purCost" type="number" min="0" placeholder="1500" />
     <label>Challan / Invoice No</label>
     <input id="purChallan" placeholder="CH-104" />
@@ -540,7 +540,7 @@
     <div id="stockStatus" class="status"></div>
   </div>
 
-  <!-- 4. PRICE HIKE -->
+  <!-- 4. PRICE HIKE + FY AUTOMATION -->
   <div id="price" class="panel">
     <label>Category</label>
     <select id="revCat">
@@ -552,7 +552,7 @@
     </select>
     <label>Hike %</label>
     <input id="revPct" type="number" step="0.1" value="3" />
-    <label>Rounding Step (₹)</label>
+    <label>Rounding Step (&#8377;)</label>
     <select id="revRound">
       <option value="10">10</option>
       <option value="20">20</option>
@@ -560,7 +560,7 @@
       <option value="100">100</option>
     </select>
     <label>Revision ID (prevents double-hike)</label>
-    <input id="revId" placeholder="APO-2026-12-A" />
+    <input id="revId" placeholder="APO-2027-01-A" />
     <div class="row">
       <button class="btn secondary" onclick="runRevision(true)">Preview Hike</button>
       <button class="btn" onclick="runRevision(false)">Confirm Hike</button>
@@ -570,6 +570,22 @@
       <thead><tr><th>SKU</th><th>Old</th><th>New</th></tr></thead>
       <tbody id="revBody"></tbody>
     </table>
+
+    <div class="gst-box" style="margin-top:18px;">
+      <div class="cart-title"><span>Financial Year Excel &amp; Reset (Admin)</span></div>
+      <label style="margin-top:8px;">Next FY Label (optional, e.g. FY2027-28)</label>
+      <input id="nextFyLabel" placeholder="Auto-detects FY2027-28" />
+      <button type="button" class="btn secondary" style="margin-top:10px;" onclick="adminFyAction('export_fy_xlsx')">
+        Save Current FY as Excel (.xlsx)
+      </button>
+      <button type="button" class="btn secondary" style="margin-top:8px;" onclick="adminFyAction('rollover_fy')">
+        Export &amp; Open New FY Sheet (Attach to App)
+      </button>
+      <button type="button" class="rm-btn" style="width:100%;margin-top:10px;padding:10px;" onclick="adminFyAction('clear_test_rows')">
+        Clear Test Data (Keep Headers)
+      </button>
+      <div id="fyAdminStatus" class="status"></div>
+    </div>
   </div>
 
   <!-- 5. QR LABELS (PERMANENT SKU-ONLY QR + READY CATEGORY BOARD) -->
@@ -592,7 +608,7 @@
         <input id="qrSku" placeholder="APW3.0018" value="APW3.0018" oninput="updateQrPayloadHint()" />
       </div>
       <div>
-        <label>Board Price (₹)</label>
+        <label>Board Price (&#8377;)</label>
         <input id="qrPrice" type="number" min="1" placeholder="1850" value="1850" oninput="updateQrPayloadHint()" />
       </div>
       <div>
@@ -615,7 +631,7 @@
     <div id="qrPayloadPreview" class="qr-payload-note"></div>
 
     <table>
-      <thead><tr><th>SKU</th><th>Board ₹</th><th>Qty</th><th></th></tr></thead>
+      <thead><tr><th>SKU</th><th>Board &#8377;</th><th>Qty</th><th></th></tr></thead>
       <tbody id="qrBatchBody"></tbody>
     </table>
 
@@ -1102,7 +1118,7 @@
     tbody.innerHTML = qrBatch.map((it, i) => `
       <tr>
         <td><b>${it.sku}</b></td>
-        <td>₹${Number(it.price || 0).toLocaleString('en-IN')}</td>
+        <td>&#8377;${Number(it.price || 0).toLocaleString('en-IN')}</td>
         <td>${it.qty}</td>
         <td><button type="button" class="rm-btn" onclick="removeQrBatchItem(${i})">×</button></td>
       </tr>
@@ -1654,8 +1670,8 @@
       body.innerHTML = data.items.map(it => `
         <tr>
           <td><b>${it.sku}</b><br/><span style="color:#52637a">${it.size} • ${it.stockStatus}</span></td>
-          <td>${it.price.toLocaleString('en-IN')}</td>
-          <td><b>${(it.price * mult).toLocaleString('en-IN')}</b></td>
+          <td>&#8377;${it.price.toLocaleString('en-IN')}</td>
+          <td><b>&#8377;${(it.price * mult).toLocaleString('en-IN')}</b></td>
           <td><button class="chip" onclick="addFromRate('${it.sku}', '${it.brand} ${it.size}', ${mult}, ${it.price}, '${currentCat}')">+ Bill</button></td>
         </tr>
       `).join('');
@@ -1705,6 +1721,39 @@
       `).join('');
       setStatus('priceStatus', dryRun ? `Preview ready for ${data.count} items in ${data.category}.` : `Committed ${data.count} updated prices in ${data.category}.`);
     } catch (err) { setStatus('priceStatus', err.message, true); }
+  }
+
+  async function adminFyAction(action) {
+    const nextFy = (document.getElementById('nextFyLabel').value || '').trim();
+    const confirmMsg =
+      action === 'clear_test_rows'
+        ? 'Clear all test rows below Row 1 in the active FY spreadsheet?'
+        : action === 'rollover_fy'
+          ? 'Export current FY Excel backup to Drive and switch index.html to a brand-new FY spreadsheet?'
+          : 'Save current FY spreadsheet as an Excel (.xlsx) file in Google Drive?';
+    if (!confirm(confirmMsg)) return;
+
+    setStatus('fyAdminStatus', 'Working...', false);
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action, nextFy })
+      });
+      const data = await parseJsonSafe(res);
+      if (!data.ok) return setStatus('fyAdminStatus', data.error || 'Action failed.', true);
+
+      if (action === 'export_fy_xlsx') {
+        const link = data.url ? `<a class="mini-link" href="${data.url}" target="_blank" rel="noopener">Open .xlsx</a>` : '';
+        setStatus('fyAdminStatus', `Saved ${data.fileName}`, false, link);
+      } else if (action === 'rollover_fy') {
+        const link = data.sheetUrl ? `<a class="mini-link" href="${data.sheetUrl}" target="_blank" rel="noopener">Open ${data.fy}</a>` : '';
+        setStatus('fyAdminStatus', `Backed up ${data.backupFile} and attached ${data.fy}`, false, link);
+      } else {
+        setStatus('fyAdminStatus', `Cleared test rows in ${data.spreadsheet}: ${data.summary}`, false);
+      }
+    } catch (err) {
+      setStatus('fyAdminStatus', err.message, true);
+    }
   }
 
   updateGstPreview();
