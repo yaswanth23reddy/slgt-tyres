@@ -94,6 +94,12 @@
       border: 1.5px solid transparent;
       transition: transform 0.12s ease, box-shadow 0.16s ease, opacity 0.16s ease;
     }
+    .mic-btn::before {
+      content: "MIC";
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+    }
     .mic-btn:active { transform: scale(0.95); }
     .mic-name { background: #edf3fb; color: var(--navy); border-color: #bfd1e8; }
     .mic-village { background: #e8f5ee; color: #154e37; border-color: #aad5c0; }
@@ -212,9 +218,7 @@
       justify-content: center;
       padding: 18px;
     }
-    #scanOverlay.open {
-      display: flex;
-    }
+    #scanOverlay.open { display: flex; }
     #scanOverlay .scan-title {
       color: #ffffff;
       font-size: 16px;
@@ -258,6 +262,30 @@
     .qr-payload-note { font-size: 11px; color: var(--muted); margin-top: 6px; word-break: break-all; }
     #qrPrintArea { display: none; }
 
+    /* A4 Master QR Board (Permanent QR + Big Price for Parents) */
+    .a4-board-card {
+      border: 1.5px solid #14284b;
+      border-radius: 6px;
+      padding: 8px;
+      background: #ffffff;
+      color: #000000;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .a4-board-qr { width: 64px; height: 64px; flex-shrink: 0; }
+    .a4-board-qr img, .a4-board-qr canvas { width: 100% !important; height: 100% !important; display: block; }
+    .a4-board-info { flex: 1; min-width: 0; }
+    .a4-board-sku { font-size: 13px; font-weight: 900; color: #14284b; line-height: 1.15; word-break: break-word; }
+    .a4-board-price { font-size: 16px; font-weight: 900; color: #000000; margin-top: 3px; }
+    .a4-board-header { text-align: center; border-bottom: 2px solid #14284b; padding-bottom: 6px; margin-bottom: 10px; }
+    .a4-board-header h2 { margin: 0; font-size: 18px; color: #14284b; }
+    .a4-board-header p { margin: 2px 0 0; font-size: 11px; color: #334155; }
+    .a4-board-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    #a4BoardPrintArea { display: none; }
+
     #snapshot-wrap {
       position: fixed; left: -9999px; top: 0; width: 340px;
       background: #ffffff; color: #000000; padding: 16px;
@@ -289,10 +317,10 @@
       }
 
       /* 1. Receipt print mode (Save & Print Bill) */
-      body:not(.printing-qr) > *:not(#receipt) {
+      body:not(.printing-qr):not(.printing-a4-board) > *:not(#receipt) {
         display: none !important;
       }
-      body:not(.printing-qr) #receipt {
+      body:not(.printing-qr):not(.printing-a4-board) #receipt {
         display: block !important;
         position: static !important;
         width: 76mm !important;
@@ -327,6 +355,21 @@
         page-break-after: always;
         break-after: page;
       }
+
+      /* 3. A4 Master Category QR Board */
+      body.printing-a4-board {
+        width: 100% !important;
+        overflow: visible !important;
+      }
+      body.printing-a4-board > *:not(#a4BoardPrintArea) {
+        display: none !important;
+      }
+      body.printing-a4-board #a4BoardPrintArea {
+        display: block !important;
+        width: 196mm !important;
+        margin: 6mm auto !important;
+        padding: 0 !important;
+      }
     }
   </style>
 </head>
@@ -338,7 +381,7 @@
         <h1>SRI LAKSHMI GANAPATHI TYRES</h1>
         <p class="sub">Bypass Rd, Near Bharath Gas, Mylavaram • Authorized Apollo Dealer</p>
       </div>
-      <span class="ver-pill">v7.7 • QR</span>
+      <span class="ver-pill">v7.8 • QR</span>
     </div>
   </div>
 
@@ -388,14 +431,14 @@
 
     <label>Customer Name</label>
     <div class="row">
-      <input id="custName" placeholder="Tap  &amp; speak name" />
+      <input id="custName" placeholder="Tap &amp; speak name" />
       <button id="mic-custName" type="button" class="mic-btn mic-name" aria-label="Customer Name Mic" onclick="toggleFieldMic('custName', 'name')"></button>
     </div>
     <div class="mic-hint">One-tap voice: speaks name and fills automatically after a brief pause.</div>
 
     <label>Village Name</label>
     <div class="row">
-      <input id="village" placeholder="Tap  &amp; speak village" />
+      <input id="village" placeholder="Tap &amp; speak village" />
       <button id="mic-village" type="button" class="mic-btn mic-village" aria-label="Village Name Mic" onclick="toggleFieldMic('village', 'village')"></button>
     </div>
 
@@ -487,7 +530,7 @@
     </div>
     <label>Qty Added</label>
     <input id="purQty" type="number" min="1" value="2" />
-    <label>Unit Cost ()</label>
+    <label>Unit Cost (₹)</label>
     <input id="purCost" type="number" min="0" placeholder="1500" />
     <label>Challan / Invoice No</label>
     <input id="purChallan" placeholder="CH-104" />
@@ -509,7 +552,7 @@
     </select>
     <label>Hike %</label>
     <input id="revPct" type="number" step="0.1" value="3" />
-    <label>Rounding Step ()</label>
+    <label>Rounding Step (₹)</label>
     <select id="revRound">
       <option value="10">10</option>
       <option value="20">20</option>
@@ -529,9 +572,19 @@
     </table>
   </div>
 
-  <!-- 5. QR LABELS (QR + SKU NAME ONLY; PAYLOAD = SKU + PRICE) -->
+  <!-- 5. QR LABELS (PERMANENT SKU-ONLY QR + READY CATEGORY BOARD) -->
   <div id="qr" class="panel">
-    <div class="sku-banner">QR-Only Sticker: QR encodes SKU + Price, label prints QR + SKU name only</div>
+    <div class="sku-banner">Permanent QR: encodes SKU only — price always loads live from Google Sheets</div>
+
+    <label>Board Category (for A4 Master QR Board)</label>
+    <div class="chip-row" id="qrCatChips">
+      <button type="button" class="chip active" onclick="setQrBoardCat('ALL', this)">ALL</button>
+      <button type="button" class="chip" onclick="setQrBoardCat('2W', this)">2W</button>
+      <button type="button" class="chip" onclick="setQrBoardCat('PCR', this)">PCR</button>
+      <button type="button" class="chip" onclick="setQrBoardCat('3W', this)">3W</button>
+      <button type="button" class="chip" onclick="setQrBoardCat('LORRY', this)">LORRY</button>
+      <button type="button" class="chip" onclick="setQrBoardCat('TRACTOR', this)">TRACTOR</button>
+    </div>
 
     <div class="qr-grid-form">
       <div>
@@ -539,7 +592,7 @@
         <input id="qrSku" placeholder="APW3.0018" value="APW3.0018" oninput="updateQrPayloadHint()" />
       </div>
       <div>
-        <label>Price ()</label>
+        <label>Board Price (₹)</label>
         <input id="qrPrice" type="number" min="1" placeholder="1850" value="1850" oninput="updateQrPayloadHint()" />
       </div>
       <div>
@@ -562,11 +615,12 @@
     <div id="qrPayloadPreview" class="qr-payload-note"></div>
 
     <table>
-      <thead><tr><th>SKU</th><th>Price</th><th>Qty</th><th></th></tr></thead>
+      <thead><tr><th>SKU</th><th>Board ₹</th><th>Qty</th><th></th></tr></thead>
       <tbody id="qrBatchBody"></tbody>
     </table>
 
     <button type="button" class="btn" onclick="printQrLabels50x25()">Print 50×25 mm QR Stickers</button>
+    <button type="button" class="btn secondary" style="margin-top:8px;" onclick="printA4MasterBoard()">Print A4 Master QR Board (with Big Prices)</button>
     <div id="qrStatus" class="status"></div>
     <div id="qrPreviewList" class="qr-preview-list"></div>
   </div>
@@ -579,6 +633,7 @@
 </div>
 
 <div id="qrPrintArea"></div>
+<div id="a4BoardPrintArea"></div>
 <div id="snapshot-wrap"></div>
 <div id="receipt"></div>
 
@@ -586,7 +641,7 @@
   const API_URL = 'https://script.google.com/macros/s/AKfycbwuY950e-elmBZTjKYOV0ikTKLqXLpNg757RFJS6XQ0--195kt5bYv7mtS6P1iMD5h7/exec';
   const SHOP_GSTIN = '37BHGPY1734F1Z4';
 
-  let currentCat = 'LORRY', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
+  let currentCat = 'LORRY', qrBoardCat = 'ALL', mult = 1, scanner = null, scanTarget = 'bill', lastSkuInfo = null;
   let lastPngFile = null, lastShareText = '';
   let billItems = [];
   let pendingForceSaveItems = null;
@@ -612,7 +667,6 @@
     allMicButtons().forEach(btn => {
       const isActive = Boolean(activeBtn && btn === activeBtn);
       btn.classList.toggle('listening', isActive);
-      btn.textContent = '';
       btn.disabled = false;
     });
   }
@@ -855,16 +909,19 @@
     el.innerHTML = msg + (actionsHtml ? `<div class="status-actions">${actionsHtml}</div>` : '');
   }
 
-  // Strictly 2-field QR payload (SKU + PRICE) & parser
+  // Permanent QR payload: encodes SKU only so Google Sheets price hikes never invalidate stickers
   function buildQrPayload(item) {
     const sku = String(item.sku || '').trim().toUpperCase();
-    const price = Number(item.price) || 0;
-    return `SKU:${sku}|PRICE:${price}`;
+    return `SKU:${sku}`;
   }
 
   function parseQrPayload(raw) {
     const text = String(raw || '').trim();
-    if (!text.includes('|')) return { sku: text.toUpperCase(), price: 0 };
+    const upper = text.toUpperCase();
+    if (upper.startsWith('SKU:') && !upper.includes('|')) {
+      return { sku: upper.slice(4).trim(), price: 0 };
+    }
+    if (!text.includes('|')) return { sku: upper, price: 0 };
     const map = {};
     text.split('|').forEach(part => {
       const idx = part.indexOf(':');
@@ -878,8 +935,13 @@
 
   function updateQrPayloadHint() {
     const sku = (document.getElementById('qrSku').value || 'APW3.0018').trim().toUpperCase();
-    const price = Number(document.getElementById('qrPrice').value) || 0;
-    document.getElementById('qrPayloadPreview').textContent = `QR payload: ${buildQrPayload({ sku, price })}`;
+    document.getElementById('qrPayloadPreview').textContent = `Permanent QR payload: ${buildQrPayload({ sku })} (price loads live from Sheets)`;
+  }
+
+  function setQrBoardCat(cat, el) {
+    qrBoardCat = cat;
+    document.querySelectorAll('#qrCatChips .chip').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
   }
 
   async function closeScanner() {
@@ -918,7 +980,7 @@
         await closeScanner();
         if (scanTarget === 'bill') {
           document.getElementById('billSku').value = clean;
-          if (parsed.price > 0) {
+          if (parsed.price > 0 && !document.getElementById('salePrice').value) {
             document.getElementById('salePrice').value = parsed.price;
             updateGstPreview();
           }
@@ -937,7 +999,7 @@
     const sku = document.getElementById('qrSku').value.trim().toUpperCase();
     const price = Number(document.getElementById('qrPrice').value) || 0;
     const qty = Math.max(1, Number(document.getElementById('qrQty').value) || 1);
-    if (!sku || price <= 0) return setStatus('qrStatus', 'Enter SKU and Price first.', true);
+    if (!sku || price <= 0) return setStatus('qrStatus', 'Enter SKU and Board Price first.', true);
     qrBatch.push({ sku, price, qty });
     renderQrBatch();
     setStatus('qrStatus', `Added ${sku} (${qty} sticker${qty > 1 ? 's' : ''}).`, false);
@@ -962,6 +1024,10 @@
       price: Number(it.price) || 0,
       qty: 1
     }));
+    qrBoardCat = currentCat;
+    document.querySelectorAll('#qrCatChips .chip').forEach(c => {
+      c.classList.toggle('active', c.textContent.trim() === currentCat);
+    });
     renderQrBatch();
     setStatus('qrStatus', `Imported ${qrBatch.length} SKUs from RATE-${currentCat}.`, false);
   }
@@ -975,7 +1041,7 @@
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'SLGT_QR_Labels.csv';
+    a.download = `SLGT_QR_${qrBoardCat}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1036,7 +1102,7 @@
     tbody.innerHTML = qrBatch.map((it, i) => `
       <tr>
         <td><b>${it.sku}</b></td>
-        <td>${it.price}</td>
+        <td>₹${Number(it.price || 0).toLocaleString('en-IN')}</td>
         <td>${it.qty}</td>
         <td><button type="button" class="rm-btn" onclick="removeQrBatchItem(${i})">×</button></td>
       </tr>
@@ -1061,9 +1127,57 @@
   function printQrLabels50x25() {
     renderQrBatch();
     if (!qrBatch.length) return setStatus('qrStatus', 'Add at least one label before printing.', true);
+    document.body.classList.remove('printing-a4-board');
     document.body.classList.add('printing-qr');
     window.print();
     setTimeout(() => document.body.classList.remove('printing-qr'), 600);
+  }
+
+  function printA4MasterBoard() {
+    if (!qrBatch.length) {
+      return setStatus('qrStatus', 'Add tyres or click "Import Current Rates" first.', true);
+    }
+    const boardArea = document.getElementById('a4BoardPrintArea');
+    const titleCat = qrBoardCat || 'ALL';
+    const today = new Date().toLocaleDateString('en-IN');
+
+    boardArea.innerHTML = `
+      <div class="a4-board-header">
+        <h2>SRI LAKSHMI GANAPATHI TYRES — ${titleCat} PRICE &amp; QR BOARD</h2>
+        <p>Mylavaram • Authorized Apollo Tyres Dealer • Updated: ${today} • Scan QR for Live Sheet Price</p>
+      </div>
+      <div id="a4BoardGrid" class="a4-board-grid"></div>
+    `;
+
+    const grid = document.getElementById('a4BoardGrid');
+    qrBatch.forEach(it => {
+      const card = document.createElement('div');
+      card.className = 'a4-board-card';
+      const qrBox = document.createElement('div');
+      qrBox.className = 'a4-board-qr';
+      const info = document.createElement('div');
+      info.className = 'a4-board-info';
+      info.innerHTML = `
+        <div class="a4-board-sku">${it.sku}</div>
+        <div class="a4-board-price">&#8377;${Number(it.price || 0).toLocaleString('en-IN')}</div>
+      `;
+      card.append(qrBox, info);
+      grid.appendChild(card);
+
+      if (typeof QRCode === 'function') {
+        new QRCode(qrBox, {
+          text: buildQrPayload(it),
+          width: 64,
+          height: 64,
+          correctLevel: QRCode.CorrectLevel.M
+        });
+      }
+    });
+
+    document.body.classList.remove('printing-qr');
+    document.body.classList.add('printing-a4-board');
+    window.print();
+    setTimeout(() => document.body.classList.remove('printing-a4-board'), 800);
   }
 
   function ensureSerialsLength(serials, qty) {
@@ -1506,7 +1620,7 @@
       );
 
       clearCart();
-      document.body.classList.remove('printing-qr');
+      document.body.classList.remove('printing-qr', 'printing-a4-board');
       if (autoPrint) setTimeout(() => window.print(), 140);
     } catch (err) { setStatus('billStatus', err.message, true); }
     finally { btn.disabled = false; }
